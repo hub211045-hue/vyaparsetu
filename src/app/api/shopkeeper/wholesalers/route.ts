@@ -1,0 +1,160 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { requireApiSession } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { createNotification } from "@/lib/notifications";
+import { serializeDecimals } from "@/lib/utils";
+import { connectionRequestSchema, parseBody } from "@/lib/validators";
+
+export async function GET() {
+  const auth = await requireApiSession(["SHOPKEEPER"]);
+  if (!auth.ok) return auth.response;
+
+  const business = auth.ctx.business!;
+  const [connections, allWholesalers] = await Promise.all([
+    prisma.shopkeeperWholesalerConnection.findMany({
+      where: { shopkeeperId: business.id },
+      include: {
+        wholesaler: {
+          include: {
+            _count: { select: { products: true } },
+            reviewsReceived: { select: { rating: true } },
+          },
+        },
+      },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    }),
+    prisma.business.findMany({
+      where: {
+        type: "WHOLESALER",
+        isActive: true,
+        verificationStatus: "VERIFIED",
+      },
+      include: {
+        _count: { select: { products: true } },
+        reviewsReceived: { select: { rating: true } },
+      },
+      orderBy: { businessName: "asc" },
+    }),
+  ]);
+
+  const connectedIds = new Set(connections.map((c) => c.wholesalerId));
+  const discoverableWholesalers = allWholesalers.filter((w) => !connectedIds.has(w.id));
+
+  return NextResponse.json(
+    serializeDecimals({ connections, discoverableWholesalers })
+  );
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireApiSession(["SHOPKEEPER"]);
+  if (!auth.ok) return auth.response;
+
+  const business = auth.ctx.business!;
+  try {
+    const body = await req.json();
+    const parsed = parseBody(connectionRequestSchema, body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+
+    const wholesaler = await prisma.business.findUnique({
+      where: { id: parsed.data.targetBusinessId },
+    });
+    if (!wholesaler || wholesaler.type !== "WHOLESALER" || !wholesaler.isActive) {
+      return NextResponse.json({ error: "Wholesaler not found" }, { status: 404 });
+    }
+
+    const existing = await prisma.shopkeeperWholesalerConnection.findUnique({
+      where: {
+        wholesalerId_shopkeeperId: {
+          wholesalerId: wholesaler.id,
+          shopkeeperId: business.id,
+        },
+      },
+    });
+    if (existing) {
+      return NextResponse.json(
+        { error: `Connection already exists (${existing.status})` },
+        { status: 409 }
+      );
+    }
+
+    const connection = await prisma.shopkeeperWholesalerConnection.create({
+      data: {
+        wholesalerId: wholesaler.id,
+        shopkeeperId: business.id,
+        status: "PENDING",
+        initiatedBy: "SHOPKEEPER",
+        notes: parsed.data.notes ?? null,
+      },
+      include: { wholesaler: true },
+    });
+
+    await createNotification({
+      recipientProfileId: wholesaler.ownerProfileId,
+      type: "CONNECTION_REQUEST",
+      title: `New Shopkeeper Request: ${business.businessName}`,
+      message: `${business.businessName} (${business.city}) requested access to your wholesale catalogue.`,
+      linkUrl: "/wholesaler/shopkeepers",
+      relatedEntityType: "Connection",
+      relatedEntityId: connection.id,
+    });
+
+    return NextResponse.json(serializeDecimals({ connection }), { status: 201 });
+  } catch (error) {
+    console.error("Request connection error:", error);
+    return NextResponse.json({ error: "Failed to request connection" }, { status: 500 });
+  }
+}
+
+const shopActionSchema = z.object({
+  connectionId: z.string().trim().min(1),
+  status: z.enum(["ACCEPTED", "REJECTED"]),
+});
+
+export async function PATCH(req: NextRequest) {
+  const auth = await requireApiSession(["SHOPKEEPER"]);
+  if (!auth.ok) return auth.response;
+
+  const business = auth.ctx.business!;
+  try {
+    const body = await req.json();
+    const parsed = parseBody(shopActionSchema, body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+
+    const conn = await prisma.shopkeeperWholesalerConnection.findFirst({
+      where: { id: parsed.data.connectionId, shopkeeperId: business.id },
+      include: { wholesaler: true },
+    });
+    if (!conn) {
+      return NextResponse.json({ error: "Connection not found" }, { status: 404 });
+    }
+
+    const connection = await prisma.shopkeeperWholesalerConnection.update({
+      where: { id: conn.id },
+      data: {
+        status: parsed.data.status,
+        acceptedAt: parsed.data.status === "ACCEPTED" ? new Date() : null,
+      },
+    });
+
+    await createNotification({
+      recipientProfileId: conn.wholesaler.ownerProfileId,
+      type:
+        parsed.data.status === "ACCEPTED"
+          ? "CONNECTION_ACCEPTED"
+          : "SYSTEM",
+      title: `Invite ${parsed.data.status} by ${business.businessName}`,
+      message: `${business.businessName} ${parsed.data.status.toLowerCase()} your wholesaler invite.`,
+      linkUrl: "/wholesaler/shopkeepers",
+    });
+
+    return NextResponse.json(serializeDecimals({ connection }));
+  } catch (error) {
+    console.error("Shopkeeper patch connection error:", error);
+    return NextResponse.json({ error: "Failed to update connection" }, { status: 500 });
+  }
+}

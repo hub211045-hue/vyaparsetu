@@ -1,0 +1,104 @@
+import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
+import type { Business, Profile, UserRole } from "@prisma/client";
+import {
+  getHomeRouteForRole,
+  getSessionFromCookies,
+  type SessionPayload,
+} from "./auth-token";
+import { prisma } from "./db";
+import { verifyPersistedSession } from "./services/session.service";
+
+export * from "./auth-token";
+
+export interface AuthenticatedContext {
+  profile: Profile;
+  business: Business | null;
+  session: SessionPayload;
+}
+
+/**
+ * Resolves the authenticated user context by verifying both the signed JWT cookie
+ * and the active server-side session record in PostgreSQL.
+ */
+export async function getAuthenticatedContext(): Promise<AuthenticatedContext | null> {
+  const tokenPayload = await getSessionFromCookies();
+  if (!tokenPayload) return null;
+
+  const [profile, persistedSession] = await Promise.all([
+    prisma.profile.findUnique({
+      where: { id: tokenPayload.sub },
+      include: { business: true },
+    }),
+    verifyPersistedSession(tokenPayload.sid, tokenPayload.sub),
+  ]);
+
+  if (!profile || profile.status !== "ACTIVE" || !persistedSession) {
+    return null;
+  }
+
+  return {
+    profile,
+    business: profile.business,
+    session: {
+      sid: persistedSession.id,
+      sub: profile.id,
+      role: profile.role,
+      email: profile.email,
+      fullName: profile.fullName,
+      businessId: profile.business?.id ?? null,
+      businessName: profile.business?.businessName ?? null,
+      businessType: profile.business?.type ?? null,
+    },
+  };
+}
+
+export async function requirePageSession(
+  allowedRoles?: UserRole[]
+): Promise<AuthenticatedContext> {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx) {
+    redirect("/login");
+  }
+  if (allowedRoles && !allowedRoles.includes(ctx.profile.role)) {
+    redirect(getHomeRouteForRole(ctx.profile.role));
+  }
+  return ctx;
+}
+
+export async function requireApiSession(
+  allowedRoles?: UserRole[]
+): Promise<
+  | { ok: true; ctx: AuthenticatedContext }
+  | { ok: false; response: NextResponse }
+> {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Authentication required" }, { status: 401 }),
+    };
+  }
+  if (allowedRoles && !allowedRoles.includes(ctx.profile.role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "You do not have permission to access this resource" },
+        { status: 403 }
+      ),
+    };
+  }
+  if (
+    (ctx.profile.role === "WHOLESALER" || ctx.profile.role === "SHOPKEEPER") &&
+    !ctx.business
+  ) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Business profile not configured for this account" },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, ctx };
+}

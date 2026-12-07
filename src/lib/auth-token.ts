@@ -1,0 +1,209 @@
+import { SignJWT, jwtVerify } from "jose";
+import { cookies } from "next/headers";
+import type { NextRequest, NextResponse } from "next/server";
+import type { UserRole } from "@prisma/client";
+
+export const SESSION_COOKIE = "vs_session";
+const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
+
+const PBKDF2_PREFIX = "pbkdf2";
+const PBKDF2_ITERATIONS = 25000;
+
+export interface SessionPayload {
+  sid: string;
+  sub: string;
+  role: UserRole;
+  email: string;
+  fullName: string;
+  businessId: string | null;
+  businessName: string | null;
+  businessType: "WHOLESALER" | "SHOPKEEPER" | null;
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(hex: string): Uint8Array<ArrayBuffer> {
+  const clean = hex.trim();
+  const out = new Uint8Array(new ArrayBuffer(clean.length / 2));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+function getSecretKey(): Uint8Array {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET environment variable must be set in production");
+  }
+  return new TextEncoder().encode(
+    secret || "vyaparsetu-local-dev-secret-change-in-production-min32"
+  );
+}
+
+/**
+ * Hashes user passwords using salted WebCrypto PBKDF2-SHA256.
+ */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  crypto.getRandomValues(salt);
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256
+  );
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${toHex(salt)}$${toHex(new Uint8Array(derived))}`;
+}
+
+/**
+ * Verifies plaintext passwords against PBKDF2 hashes or legacy bcrypt hashes.
+ */
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  if (hash.startsWith(`${PBKDF2_PREFIX}$`)) {
+    const parts = hash.split("$");
+    if (parts.length !== 4) return false;
+    const iterations = Number.parseInt(parts[1], 10);
+    if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 500000) {
+      return false;
+    }
+    const salt = fromHex(parts[2]);
+    const expected = fromHex(parts[3]);
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"]
+    );
+    const derived = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          salt,
+          iterations,
+          hash: "SHA-256",
+        },
+        keyMaterial,
+        expected.length * 8
+      )
+    );
+    return timingSafeEqualBytes(derived, expected);
+  }
+
+  if (hash.startsWith("$2")) {
+    const { default: bcrypt } = await import("bcryptjs");
+    return bcrypt.compare(password, hash);
+  }
+
+  return false;
+}
+
+export async function signSessionToken(payload: SessionPayload): Promise<string> {
+  return new SignJWT({
+    sid: payload.sid,
+    role: payload.role,
+    email: payload.email,
+    fullName: payload.fullName,
+    businessId: payload.businessId,
+    businessName: payload.businessName,
+    businessType: payload.businessType,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(payload.sub)
+    .setJti(payload.sid)
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_MAX_AGE}s`)
+    .sign(getSecretKey());
+}
+
+export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey());
+    const sid = String(payload.sid || payload.jti || "");
+    if (!payload.sub || !sid || typeof payload.role !== "string") return null;
+
+    const role = payload.role as UserRole;
+    if (role !== "ADMIN" && role !== "WHOLESALER" && role !== "SHOPKEEPER") {
+      return null;
+    }
+
+    return {
+      sid,
+      sub: payload.sub,
+      role,
+      email: String(payload.email ?? ""),
+      fullName: String(payload.fullName ?? ""),
+      businessId: payload.businessId ? String(payload.businessId) : null,
+      businessName: payload.businessName ? String(payload.businessName) : null,
+      businessType:
+        payload.businessType === "WHOLESALER" || payload.businessType === "SHOPKEEPER"
+          ? payload.businessType
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function attachSessionCookie(response: NextResponse, token: string): void {
+  response.cookies.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure:
+      process.env.NODE_ENV === "production" &&
+      Boolean(process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")),
+    maxAge: SESSION_MAX_AGE,
+  });
+}
+
+export function clearSessionCookieOnResponse(response: NextResponse): void {
+  response.cookies.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+}
+
+export async function getSessionFromCookies(): Promise<SessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  return verifySessionToken(token);
+}
+
+export async function getSessionFromRequest(req: NextRequest): Promise<SessionPayload | null> {
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  return verifySessionToken(token);
+}
+
+export function getHomeRouteForRole(role: UserRole): string {
+  if (role === "ADMIN") return "/admin";
+  if (role === "WHOLESALER") return "/wholesaler";
+  return "/shopkeeper";
+}

@@ -1,0 +1,641 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  ADMIN
+  WHOLESALER
+  SHOPKEEPER
+}
+
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum BusinessType {
+  WHOLESALER
+  SHOPKEEPER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  BLOCKED
+}
+
+enum OrderSource {
+  CATALOGUE
+  OFFER
+  RESTOCK
+  SALES_REP
+  REORDER
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  PROCESSING
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CREDIT
+  CASH
+  UPI
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum OfferType {
+  NEW_ARRIVAL
+  DISCOUNT
+  BULK_DEAL
+  ANNOUNCEMENT
+}
+
+enum OfferResponseStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum RestockStatus {
+  PENDING
+  QUOTED
+  ACCEPTED
+  REJECTED
+  CONVERTED
+  CANCELLED
+}
+
+enum VisitStatus {
+  SCHEDULED
+  COMPLETED
+  MISSED
+  FOLLOW_UP_NEEDED
+}
+
+enum KhataTxType {
+  DEBIT
+  CREDIT
+  ADJUSTMENT
+}
+
+enum NotificationType {
+  ORDER_NEW
+  ORDER_STATUS
+  NEW_PRODUCT
+  OFFER
+  RESTOCK_REQUEST
+  RESTOCK_RESPONSE
+  CONNECTION_REQUEST
+  CONNECTION_ACCEPTED
+  SYSTEM
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model Profile {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String        @map("password_hash")
+  fullName     String        @map("full_name")
+  phone        String
+  role         UserRole
+  status       AccountStatus @default(ACTIVE)
+  isVerified   Boolean       @default(false) @map("is_verified")
+  avatarUrl    String?       @map("avatar_url")
+  lastLoginAt  DateTime?     @map("last_login_at")
+  loginCount   Int           @default(0) @map("login_count")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  business           Business?
+  notifications      Notification[]
+  recordedKhataTxs   KhataTransaction[]
+  reviewsGiven       BusinessReview[]
+  complaintsFiled    Complaint[]
+  passwordResetToken PasswordResetToken[]
+  sessions           UserSession[]
+
+  @@index([role])
+  @@index([status])
+  @@map("profiles")
+}
+
+model Business {
+  id                 String             @id @default(cuid())
+  ownerProfileId     String             @unique @map("owner_profile_id")
+  type               BusinessType
+  businessName       String             @map("business_name")
+  slug               String             @unique
+  gstNumber          String?            @map("gst_number")
+  licenseNumber      String?            @map("license_number")
+  description        String?
+  address            String
+  city               String
+  state              String
+  pincode            String
+  phone              String
+  email              String?
+  logoUrl            String?            @map("logo_url")
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+  verifiedAt         DateTime?          @map("verified_at")
+  verifiedBy         String?            @map("verified_by")
+  isActive           Boolean            @default(true) @map("is_active")
+  minimumOrderValue  Decimal            @default(0) @map("minimum_order_value") @db.Decimal(12, 2)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  ownerProfile Profile @relation(fields: [ownerProfileId], references: [id], onDelete: Cascade)
+
+  products             Product[]
+  inventoryItems       Inventory[]
+  wholesalerConns      ShopkeeperWholesalerConnection[] @relation("WholesalerConnections")
+  shopkeeperConns      ShopkeeperWholesalerConnection[] @relation("ShopkeeperConnections")
+  wholesalerOrders     Order[]                          @relation("WholesalerOrders")
+  shopkeeperOrders     Order[]                          @relation("ShopkeeperOrders")
+  offersCreated        ProductOffer[]
+  offerRecipients      OfferRecipient[]
+  wholesalerRestocks   RestockRequest[]                 @relation("WholesalerRestocks")
+  shopkeeperRestocks   RestockRequest[]                 @relation("ShopkeeperRestocks")
+  salesRepresentatives SalesRepresentative[]
+  wholesalerAssigns    ShopAssignment[]                 @relation("WholesalerAssignments")
+  shopkeeperAssigns    ShopAssignment[]                 @relation("ShopkeeperAssignments")
+  wholesalerVisits     ShopVisit[]                      @relation("WholesalerVisits")
+  shopkeeperVisits     ShopVisit[]                      @relation("ShopkeeperVisits")
+  wholesalerKhata      KhataAccount[]                   @relation("WholesalerKhata")
+  shopkeeperKhata      KhataAccount[]                   @relation("ShopkeeperKhata")
+  reviewsReceived      BusinessReview[]                 @relation("ReviewedBusiness")
+  complaintsAgainst    Complaint[]                      @relation("ReportedBusiness")
+
+  @@index([type])
+  @@index([verificationStatus])
+  @@index([city, state])
+  @@map("businesses")
+}
+
+model ProductCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  imageUrl    String?  @map("image_url")
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  products Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id           String   @id @default(cuid())
+  wholesalerId String   @map("wholesaler_id")
+  categoryId   String   @map("category_id")
+  sku          String?
+  name         String
+  description  String?
+  brand        String
+  imageUrl     String?  @map("image_url")
+  sellingPrice Decimal  @map("selling_price") @db.Decimal(12, 2)
+  mrp          Decimal? @db.Decimal(12, 2)
+  unit         String   @default("piece")
+  minOrderQty  Int      @default(1) @map("min_order_qty")
+  isNewArrival Boolean  @default(false) @map("is_new_arrival")
+  isActive     Boolean  @default(true) @map("is_active")
+  catalogGroup String?  @map("catalog_group")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  wholesaler      Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  category        ProductCategory  @relation(fields: [categoryId], references: [id])
+  inventory       Inventory?
+  orderItems      OrderItem[]
+  offers          ProductOffer[]
+  restockRequests RestockRequest[]
+
+  @@unique([wholesalerId, sku])
+  @@index([wholesalerId, isActive])
+  @@index([categoryId])
+  @@index([isNewArrival])
+  @@map("products")
+}
+
+model Inventory {
+  id                String    @id @default(cuid())
+  productId         String    @unique @map("product_id")
+  wholesalerId      String    @map("wholesaler_id")
+  quantityAvailable Int       @default(0) @map("quantity_available")
+  lowStockThreshold Int       @default(10) @map("low_stock_threshold")
+  isAvailable       Boolean   @default(true) @map("is_available")
+  lastRestockedAt   DateTime? @map("last_restocked_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  wholesaler Business @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+
+  @@index([wholesalerId])
+  @@map("inventory")
+}
+
+model ShopkeeperWholesalerConnection {
+  id           String           @id @default(cuid())
+  wholesalerId String           @map("wholesaler_id")
+  shopkeeperId String           @map("shopkeeper_id")
+  status       ConnectionStatus @default(PENDING)
+  initiatedBy  BusinessType     @map("initiated_by")
+  notes        String?
+  acceptedAt   DateTime?        @map("accepted_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  wholesaler Business @relation("WholesalerConnections", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  shopkeeper Business @relation("ShopkeeperConnections", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+
+  @@unique([wholesalerId, shopkeeperId])
+  @@index([wholesalerId, status])
+  @@index([shopkeeperId, status])
+  @@map("shopkeeper_wholesaler_connections")
+}
+
+model Order {
+  id                    String        @id @default(cuid())
+  orderNumber           String        @unique @map("order_number")
+  wholesalerId          String        @map("wholesaler_id")
+  shopkeeperId          String        @map("shopkeeper_id")
+  salesRepId            String?       @map("sales_rep_id")
+  source                OrderSource   @default(CATALOGUE)
+  status                OrderStatus   @default(PENDING)
+  subtotal              Decimal       @db.Decimal(12, 2)
+  discountTotal         Decimal       @default(0) @map("discount_total") @db.Decimal(12, 2)
+  totalAmount           Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paymentMethod         PaymentMethod @default(CREDIT) @map("payment_method")
+  paymentStatus         PaymentStatus @default(UNPAID) @map("payment_status")
+  notes                 String?
+  rejectionReason       String?       @map("rejection_reason")
+  deliveryAddress       String?       @map("delivery_address")
+  trackingNumber        String?       @map("tracking_number")
+  transporterName       String?       @map("transporter_name")
+  vehicleNumber         String?       @map("vehicle_number")
+  driverPhone           String?       @map("driver_phone")
+  estimatedDeliveryDate DateTime?     @map("estimated_delivery_date")
+  deliveryNote          String?       @map("delivery_note")
+  acceptedAt            DateTime?     @map("accepted_at")
+  dispatchedAt          DateTime?     @map("dispatched_at")
+  deliveredAt           DateTime?     @map("delivered_at")
+  cancelledAt           DateTime?     @map("cancelled_at")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+
+  wholesaler        Business             @relation("WholesalerOrders", fields: [wholesalerId], references: [id])
+  shopkeeper        Business             @relation("ShopkeeperOrders", fields: [shopkeeperId], references: [id])
+  salesRep          SalesRepresentative? @relation(fields: [salesRepId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  khataTransactions KhataTransaction[]
+  trackingEvents    OrderTrackingEvent[]
+
+  @@index([wholesalerId, status, createdAt])
+  @@index([shopkeeperId, status, createdAt])
+  @@index([salesRepId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String  @map("order_id")
+  productId   String? @map("product_id")
+  productName String  @map("product_name")
+  unit        String
+  quantity    Int
+  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
+  lineTotal   Decimal @map("line_total") @db.Decimal(12, 2)
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderTrackingEvent {
+  id          String   @id @default(cuid())
+  orderId     String   @map("order_id")
+  status      String
+  title       String
+  description String?
+  location    String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_tracking_events")
+}
+
+model ProductOffer {
+  id                 String    @id @default(cuid())
+  wholesalerId       String    @map("wholesaler_id")
+  productId          String?   @map("product_id")
+  title              String
+  description        String?
+  offerType          OfferType @default(DISCOUNT) @map("offer_type")
+  originalPrice      Decimal?  @map("original_price") @db.Decimal(12, 2)
+  offerPrice         Decimal?  @map("offer_price") @db.Decimal(12, 2)
+  discountPercent    Decimal?  @map("discount_percent") @db.Decimal(5, 2)
+  minQuantity        Int       @default(1) @map("min_quantity")
+  validFrom          DateTime  @default(now()) @map("valid_from")
+  validUntil         DateTime  @map("valid_until")
+  targetAllConnected Boolean   @default(false) @map("target_all_connected")
+  isActive           Boolean   @default(true) @map("is_active")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  wholesaler Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  product    Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  recipients OfferRecipient[]
+
+  @@index([wholesalerId, isActive, validUntil])
+  @@map("product_offers")
+}
+
+model OfferRecipient {
+  id                String              @id @default(cuid())
+  offerId           String              @map("offer_id")
+  shopkeeperId      String              @map("shopkeeper_id")
+  responseStatus    OfferResponseStatus @default(PENDING) @map("response_status")
+  requestedQuantity Int?                @map("requested_quantity")
+  orderId           String?             @map("order_id")
+  respondedAt       DateTime?           @map("responded_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+
+  offer      ProductOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  shopkeeper Business     @relation(fields: [shopkeeperId], references: [id], onDelete: Cascade)
+
+  @@unique([offerId, shopkeeperId])
+  @@index([shopkeeperId, responseStatus])
+  @@map("offer_recipients")
+}
+
+model RestockRequest {
+  id                 String        @id @default(cuid())
+  requestNumber      String        @unique @map("request_number")
+  wholesalerId       String        @map("wholesaler_id")
+  shopkeeperId       String        @map("shopkeeper_id")
+  productId          String?       @map("product_id")
+  customProductName  String?       @map("custom_product_name")
+  customDescription  String?       @map("custom_description")
+  unit               String        @default("piece")
+  requestedQty       Int           @map("requested_qty")
+  notes              String?
+  status             RestockStatus @default(PENDING)
+  availableQty       Int?          @map("available_qty")
+  quotedUnitPrice    Decimal?      @map("quoted_unit_price") @db.Decimal(12, 2)
+  wholesalerResponse String?       @map("wholesaler_response")
+  respondedAt        DateTime?     @map("responded_at")
+  convertedOrderId   String?       @map("converted_order_id")
+  confirmedAt        DateTime?     @map("confirmed_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  wholesaler Business @relation("WholesalerRestocks", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  shopkeeper Business @relation("ShopkeeperRestocks", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+  product    Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([wholesalerId, status])
+  @@index([shopkeeperId, status])
+  @@map("restock_requests")
+}
+
+model SalesRepresentative {
+  id           String   @id @default(cuid())
+  wholesalerId String   @map("wholesaler_id")
+  fullName     String   @map("full_name")
+  phone        String
+  email        String?
+  employeeCode String?  @map("employee_code")
+  territory    String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  wholesaler  Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  assignments ShopAssignment[]
+  visits      ShopVisit[]
+  orders      Order[]
+
+  @@index([wholesalerId])
+  @@map("sales_representatives")
+}
+
+model ShopAssignment {
+  id           String   @id @default(cuid())
+  wholesalerId String   @map("wholesaler_id")
+  salesRepId   String   @map("sales_rep_id")
+  shopkeeperId String   @map("shopkeeper_id")
+  visitDay     String?  @map("visit_day")
+  notes        String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  wholesaler Business            @relation("WholesalerAssignments", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  salesRep   SalesRepresentative @relation(fields: [salesRepId], references: [id], onDelete: Cascade)
+  shopkeeper Business            @relation("ShopkeeperAssignments", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+
+  @@unique([salesRepId, shopkeeperId])
+  @@index([wholesalerId])
+  @@map("shop_assignments")
+}
+
+model ShopVisit {
+  id               String      @id @default(cuid())
+  wholesalerId     String      @map("wholesaler_id")
+  salesRepId       String      @map("sales_rep_id")
+  shopkeeperId     String      @map("shopkeeper_id")
+  visitDate        DateTime    @default(now()) @map("visit_date")
+  status           VisitStatus @default(COMPLETED)
+  purpose          String
+  notes            String?
+  followUpDate     DateTime?   @map("follow_up_date")
+  collectedOrderId String?     @map("collected_order_id")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  wholesaler Business            @relation("WholesalerVisits", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  salesRep   SalesRepresentative @relation(fields: [salesRepId], references: [id], onDelete: Cascade)
+  shopkeeper Business            @relation("ShopkeeperVisits", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+
+  @@index([wholesalerId, visitDate])
+  @@index([salesRepId])
+  @@map("shop_visits")
+}
+
+model KhataAccount {
+  id                 String    @id @default(cuid())
+  wholesalerId       String    @map("wholesaler_id")
+  shopkeeperId       String    @map("shopkeeper_id")
+  outstandingBalance Decimal   @default(0) @map("outstanding_balance") @db.Decimal(12, 2)
+  totalBilled        Decimal   @default(0) @map("total_billed") @db.Decimal(12, 2)
+  totalPaid          Decimal   @default(0) @map("total_paid") @db.Decimal(12, 2)
+  lastTransactionAt  DateTime? @map("last_transaction_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  wholesaler   Business           @relation("WholesalerKhata", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  shopkeeper   Business           @relation("ShopkeeperKhata", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+  transactions KhataTransaction[]
+
+  @@unique([wholesalerId, shopkeeperId])
+  @@index([wholesalerId])
+  @@index([shopkeeperId])
+  @@map("khata_accounts")
+}
+
+model KhataTransaction {
+  id                  String        @id @default(cuid())
+  khataAccountId      String        @map("khata_account_id")
+  orderId             String?       @map("order_id")
+  type                KhataTxType
+  amount              Decimal       @db.Decimal(12, 2)
+  paymentMode         PaymentMethod @default(CREDIT) @map("payment_mode")
+  referenceNo         String?       @map("reference_no")
+  description         String
+  recordedByProfileId String        @map("recorded_by_profile_id")
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  khataAccount KhataAccount @relation(fields: [khataAccountId], references: [id], onDelete: Cascade)
+  order        Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  recordedBy   Profile      @relation(fields: [recordedByProfileId], references: [id])
+
+  @@index([khataAccountId, createdAt])
+  @@map("khata_transactions")
+}
+
+model Notification {
+  id                 String           @id @default(cuid())
+  recipientProfileId String           @map("recipient_profile_id")
+  type               NotificationType
+  title              String
+  message            String
+  linkUrl            String?          @map("link_url")
+  relatedEntityType  String?          @map("related_entity_type")
+  relatedEntityId    String?          @map("related_entity_id")
+  isRead             Boolean          @default(false) @map("is_read")
+  readAt             DateTime?        @map("read_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+
+  recipient Profile @relation(fields: [recipientProfileId], references: [id], onDelete: Cascade)
+
+  @@index([recipientProfileId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model BusinessReview {
+  id                String   @id @default(cuid())
+  businessId        String   @map("business_id")
+  reviewerProfileId String   @map("reviewer_profile_id")
+  rating            Int
+  comment           String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  business Business @relation("ReviewedBusiness", fields: [businessId], references: [id], onDelete: Cascade)
+  reviewer Profile  @relation(fields: [reviewerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, reviewerProfileId])
+  @@map("business_reviews")
+}
+
+model Complaint {
+  id                 String          @id @default(cuid())
+  reporterProfileId  String          @map("reporter_profile_id")
+  reportedBusinessId String?         @map("reported_business_id")
+  subject            String
+  description        String
+  category           String          @default("GENERAL")
+  status             ComplaintStatus @default(OPEN)
+  adminNote          String?         @map("admin_note")
+  resolvedAt         DateTime?       @map("resolved_at")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  reporter         Profile   @relation(fields: [reporterProfileId], references: [id], onDelete: Cascade)
+  reportedBusiness Business? @relation("ReportedBusiness", fields: [reportedBusinessId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@map("complaints")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  profileId String    @map("profile_id")
+  token     String    @unique
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model UploadedAsset {
+  id        String   @id @default(cuid())
+  filename  String   @unique
+  mimeType  String   @map("mime_type")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("uploaded_assets")
+}
+
+model UserSession {
+  id           String    @id @default(cuid())
+  profileId    String    @map("profile_id")
+  ipAddress    String?   @map("ip_address")
+  userAgent    String?   @map("user_agent")
+  deviceLabel  String    @default("Web Browser") @map("device_label")
+  lastActiveAt DateTime  @default(now()) @map("last_active_at")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, revokedAt, expiresAt])
+  @@map("user_sessions")
+}

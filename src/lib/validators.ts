@@ -1,0 +1,238 @@
+import { z } from "zod";
+
+const emptyToUndefined = (v: unknown) => (v === "" || v === null ? undefined : v);
+
+const optStr = (max = 500) =>
+  z.preprocess(emptyToUndefined, z.string().trim().max(max).optional());
+
+export const registerSchema = z.object({
+  role: z.enum(["WHOLESALER", "SHOPKEEPER"]),
+  fullName: z.string().trim().min(2, "Full name is required").max(120),
+  email: z.string().trim().email("Valid email address is required").toLowerCase(),
+  phone: z.string().trim().min(8, "Valid phone number is required").max(20),
+  password: z.string().min(6, "Password must be at least 6 characters").max(100),
+  businessName: z.string().trim().min(2, "Business name is required").max(160),
+  gstNumber: optStr(30),
+  licenseNumber: optStr(50),
+  description: optStr(1000),
+  address: z.string().trim().min(3, "Business address is required").max(300),
+  city: z.string().trim().min(2, "City is required").max(80),
+  state: z.string().trim().min(2, "State is required").max(80),
+  pincode: z.string().trim().min(4, "Pincode is required").max(12),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email("Valid email is required").toLowerCase(),
+  password: z.string().min(1, "Password is required"),
+});
+
+export const profileUpdateSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  phone: z.string().trim().min(8).max(20).optional(),
+  avatarUrl: optStr(500),
+  businessName: z.string().trim().min(2).max(160).optional(),
+  gstNumber: optStr(30),
+  licenseNumber: optStr(50),
+  description: optStr(1000),
+  address: z.string().trim().min(3).max(300).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  state: z.string().trim().min(2).max(80).optional(),
+  pincode: z.string().trim().min(4).max(12).optional(),
+  minimumOrderValue: z.preprocess(emptyToUndefined, z.coerce.number().min(0).optional()),
+});
+
+export const productSchema = z.object({
+  name: z.string().trim().min(2, "Product name is required").max(160),
+  brand: z.string().trim().min(1, "Brand is required").max(100),
+  categoryId: z.string().trim().min(1, "Category is required"),
+  catalogGroup: optStr(80),
+  sku: optStr(60),
+  description: optStr(2000),
+  imageUrl: optStr(600),
+  sellingPrice: z.coerce.number().positive("Wholesale price must be positive"),
+  mrp: z.preprocess(emptyToUndefined, z.coerce.number().positive().optional()),
+  unit: z.string().trim().min(1).max(40).default("piece"),
+  minOrderQty: z.coerce.number().int().min(1).default(1),
+  quantityAvailable: z.coerce.number().int().min(0).default(0),
+  lowStockThreshold: z.coerce.number().int().min(0).default(10),
+  isNewArrival: z.boolean().optional().default(false),
+  isActive: z.boolean().optional().default(true),
+  isAvailable: z.boolean().optional(),
+});
+
+export const productPatchSchema = productSchema.partial();
+
+export const inventoryPatchSchema = z.object({
+  quantityAvailable: z.coerce.number().int().min(0).optional(),
+  lowStockThreshold: z.coerce.number().int().min(0).optional(),
+  isAvailable: z.boolean().optional(),
+});
+
+export const connectionRequestSchema = z.object({
+  targetBusinessId: z.string().trim().min(1, "Business ID is required"),
+  notes: optStr(400),
+});
+
+export const connectionActionSchema = z.object({
+  status: z.enum(["ACCEPTED", "REJECTED", "BLOCKED", "PENDING"]),
+  notes: optStr(400),
+});
+
+export const orderItemInputSchema = z.object({
+  productId: z.string().trim().min(1),
+  quantity: z.coerce.number().int().min(1),
+});
+
+export const createOrderSchema = z.object({
+  wholesalerId: z.string().trim().min(1, "Wholesaler is required"),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).default("CREDIT"),
+  deliveryAddress: optStr(400),
+  notes: optStr(1000),
+  items: z.array(orderItemInputSchema).min(1, "Add at least one item"),
+});
+
+export const wholesalerOrderPatchSchema = z.object({
+  status: z
+    .enum(["ACCEPTED", "REJECTED", "PROCESSING", "DISPATCHED", "DELIVERED", "CANCELLED"])
+    .optional(),
+  paymentStatus: z.enum(["UNPAID", "PARTIAL", "PAID"]).optional(),
+  rejectionReason: optStr(500),
+  trackingNumber: optStr(80),
+  transporterName: optStr(120),
+  vehicleNumber: optStr(60),
+  driverPhone: optStr(30),
+  estimatedDeliveryDate: optStr(40),
+  deliveryNote: optStr(500),
+  location: optStr(120),
+});
+
+export const shopkeeperOrderPatchSchema = z.object({
+  action: z.enum(["CANCEL", "REORDER"]),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).optional(),
+  notes: optStr(500),
+});
+
+export const offerCreateSchema = z.object({
+  productId: optStr(80),
+  title: z.string().trim().min(3, "Offer title is required").max(180),
+  description: optStr(1200),
+  offerType: z.enum(["NEW_ARRIVAL", "DISCOUNT", "BULK_DEAL", "ANNOUNCEMENT"]).default("DISCOUNT"),
+  originalPrice: z.preprocess(emptyToUndefined, z.coerce.number().positive().optional()),
+  offerPrice: z.preprocess(emptyToUndefined, z.coerce.number().positive().optional()),
+  discountPercent: z.preprocess(emptyToUndefined, z.coerce.number().min(0).max(95).optional()),
+  minQuantity: z.coerce.number().int().min(1).default(1),
+  validFrom: optStr(40),
+  validUntil: z.string().trim().min(4, "Valid until date is required"),
+  targetAllConnected: z.boolean().default(true),
+  recipientIds: z.array(z.string().trim().min(1)).optional(),
+});
+
+export const offerRespondSchema = z.object({
+  responseStatus: z.enum(["ACCEPTED", "REJECTED"]),
+  requestedQuantity: z.coerce.number().int().min(1).optional(),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).default("CREDIT"),
+  notes: optStr(500),
+});
+
+export const restockCreateSchema = z.object({
+  wholesalerId: z.string().trim().min(1, "Wholesaler is required"),
+  productId: optStr(80),
+  customProductName: optStr(180),
+  customDescription: optStr(800),
+  unit: z.string().trim().min(1).max(40).default("piece"),
+  requestedQty: z.coerce.number().int().min(1, "Quantity must be at least 1"),
+  notes: optStr(600),
+});
+
+export const restockActionSchema = z.object({
+  action: z.enum(["QUOTE", "REJECT"]),
+  availableQty: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).optional()),
+  quotedUnitPrice: z.preprocess(emptyToUndefined, z.coerce.number().positive().optional()),
+  wholesalerResponse: optStr(600),
+});
+
+export const restockConfirmSchema = z.object({
+  quantity: z.coerce.number().int().min(1).optional(),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).default("CREDIT"),
+  notes: optStr(500),
+});
+
+export const salesRepSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().min(8).max(20),
+  email: z.preprocess(emptyToUndefined, z.string().trim().email().optional()),
+  employeeCode: optStr(40),
+  territory: optStr(120),
+  isActive: z.boolean().optional().default(true),
+});
+
+export const assignmentSchema = z.object({
+  salesRepId: z.string().trim().min(1),
+  shopkeeperId: z.string().trim().min(1),
+  visitDay: optStr(40),
+  notes: optStr(400),
+});
+
+export const visitSchema = z.object({
+  salesRepId: z.string().trim().min(1),
+  shopkeeperId: z.string().trim().min(1),
+  visitDate: optStr(40),
+  status: z.enum(["SCHEDULED", "COMPLETED", "MISSED", "FOLLOW_UP_NEEDED"]).default("COMPLETED"),
+  purpose: z.string().trim().min(2).max(200),
+  notes: optStr(800),
+  followUpDate: optStr(40),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).optional().default("CREDIT"),
+  collectOrderItems: z.array(orderItemInputSchema).optional(),
+});
+
+export const khataTransactionSchema = z.object({
+  shopkeeperId: z.string().trim().min(1),
+  type: z.enum(["DEBIT", "CREDIT", "ADJUSTMENT"]),
+  amount: z.coerce.number().positive("Amount must be greater than zero"),
+  paymentMode: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).default("CASH"),
+  referenceNo: optStr(80),
+  description: z.string().trim().min(2, "Description is required").max(400),
+  orderId: optStr(80),
+});
+
+export const complaintCreateSchema = z.object({
+  reportedBusinessId: optStr(80),
+  subject: z.string().trim().min(3).max(200),
+  category: z.string().trim().min(2).max(60).default("GENERAL"),
+  description: z.string().trim().min(5).max(2000),
+});
+
+export const complaintPatchSchema = z.object({
+  status: z.enum(["OPEN", "IN_REVIEW", "RESOLVED", "DISMISSED"]),
+  adminNote: optStr(1000),
+});
+
+export const categoryCreateSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  description: optStr(500),
+  imageUrl: optStr(500),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.boolean().optional().default(true),
+});
+
+export const categoryPatchSchema = categoryCreateSchema.partial();
+
+export const reviewSchema = z.object({
+  businessId: z.string().trim().min(1),
+  rating: z.coerce.number().int().min(1).max(5),
+  comment: optStr(600),
+});
+
+export function parseBody<T>(
+  schema: z.ZodType<T>,
+  body: unknown
+): { success: true; data: T } | { success: false; error: string } {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid request payload",
+    };
+  }
+  return { success: true, data: parsed.data };
+}

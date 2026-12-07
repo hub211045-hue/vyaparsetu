@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --primary: #0071e3;
+  --primary-hover: #005bb5;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --surface: #ffffff;
+  --surface-muted: #ebebf0;
+  --border: rgba(0, 0, 0, 0.08);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+html,
+body {
+  background-color: #f5f5f7;
+  color: #1d1d1f;
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), "SF Pro Display", system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* macOS Spring Motion Curves */
+@keyframes vs-page-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vs-drawer-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, 4px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vs-backdrop-enter {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes vs-modal-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.vs-page-transition {
+  animation: vs-page-enter 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vs-drawer-transition {
+  animation: vs-drawer-enter 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vs-backdrop-transition {
+  animation: vs-backdrop-enter 0.2s ease-out forwards;
+}
+
+.vs-modal-transition {
+  animation: vs-modal-enter 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.macos-glass {
+  background-color: rgba(255, 255, 255, 0.78);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.macos-window {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.04),
+    0 24px 54px rgba(0, 0, 0, 0.08);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-page-transition,
+  .vs-modal-transition,
+  .vs-drawer-transition,
+  .vs-backdrop-transition {
+    animation: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #vyapar-invoice-sheet,
+  #vyapar-invoice-sheet * {
+    visibility: visible;
+  }
+
+  #vyapar-invoice-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 100% !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}
