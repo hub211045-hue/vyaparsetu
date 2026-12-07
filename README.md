@@ -40,4 +40,18 @@ npm run db:seed
 npm run dev
 ```
 
+Verification & Build Checks:
+
+```bash
+npx next typegen
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+## Repository & Deployment
+
+- **GitHub Repository:** `https://github.com/hub211045-hue/vyaparsetu`
+- **Production URL:** `https://www.vyaparsetu.site`
+
 Live accounts registered through `/register` and signed in via `/login` are persisted directly in PostgreSQL (`profiles`, `businesses`, and `user_sessions`).

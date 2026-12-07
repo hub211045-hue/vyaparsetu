@@ -105,13 +105,13 @@ export function ActiveSessionsCard() {
 
   return (
     <Card className="p-5 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] pb-4">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+          <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-[#1d1d1f]">
             <ShieldCheck className="h-4 w-4 text-[#0071e3]" />
             Saved Login Sessions &amp; Security History
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-[#6e6e73] mt-0.5 tabular-nums">
             {data
               ? `Total verified logins: ${data.loginCount} · Last sign-in: ${formatDateTime(data.lastLoginAt)}`
               : "Loading live database session records..."}
@@ -123,7 +123,7 @@ export function ActiveSessionsCard() {
             type="button"
             onClick={refreshSessions}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-3.5 py-1.5 text-xs font-medium text-[#1d1d1f] transition-colors hover:bg-[#f5f5f7] disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -132,7 +132,7 @@ export function ActiveSessionsCard() {
             type="button"
             onClick={handleRevokeOthers}
             disabled={busyId === "others"}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign Out Other Devices
@@ -141,9 +141,9 @@ export function ActiveSessionsCard() {
       </div>
 
       {loading && !data ? (
-        <p className="text-xs text-slate-500">Fetching login records...</p>
+        <p className="text-xs text-[#6e6e73]">Fetching login records...</p>
       ) : !data || data.sessions.length === 0 ? (
-        <p className="text-xs text-slate-500">No session records stored yet.</p>
+        <p className="text-xs text-[#6e6e73]">No session records stored yet.</p>
       ) : (
         <div className="space-y-2.5">
           {data.sessions.map((s) => {
@@ -159,23 +159,23 @@ export function ActiveSessionsCard() {
             return (
               <div
                 key={s.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 px-3.5 py-2.5 text-xs"
               >
                 <div className="flex items-start gap-2.5">
-                  <Monitor className="h-4 w-4 text-slate-500 mt-0.5 shrink-0" />
+                  <Monitor className="h-4 w-4 text-[#6e6e73] mt-0.5 shrink-0" />
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">
+                      <span className="font-semibold text-[#1d1d1f]">
                         {s.deviceLabel}
                       </span>
                       {isCurrent && (
-                        <span className="rounded-full bg-[#0071e3]/12 px-2 py-0.5 text-[10px] font-bold text-[#0071e3]">
+                        <span className="rounded-full bg-[#0071e3]/12 px-2 py-0.5 text-[10px] font-semibold text-[#0071e3]">
                           Current Session
                         </span>
                       )}
                       <StatusBadge status={badge} />
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-[11px] text-[#6e6e73] mt-0.5 tabular-nums">
                       IP: {s.ipAddress || "Direct"} · Signed in:{" "}
                       {formatDateTime(s.createdAt)} · Last active:{" "}
                       {formatDateTime(s.lastActiveAt)}
@@ -188,7 +188,7 @@ export function ActiveSessionsCard() {
                     type="button"
                     disabled={busyId === s.id}
                     onClick={() => handleRevoke(s.id)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 disabled:opacity-50"
+                    className="rounded-full border border-black/[0.1] bg-white px-3 py-1 text-[11px] font-medium text-[#1d1d1f] transition-colors hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 disabled:opacity-50"
                   >
                     {busyId === s.id ? "Revoking..." : "Revoke"}
                   </button>
