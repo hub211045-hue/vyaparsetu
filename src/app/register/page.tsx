@@ -1,10 +1,11 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2, Store, ArrowRight } from "lucide-react";
+import { Building2, Store, ArrowRight, CheckCircle2 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
 import { useToast } from "@/components/ToastProvider";
@@ -30,8 +31,31 @@ function RegisterFormInner() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [pincode, setPincode] = useState("");
+  const [googleOnboarding, setGoogleOnboarding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  const isGoogleMode = searchParams.get("google") === "1";
+
+  useEffect(() => {
+    if (!isGoogleMode) return;
+    let active = true;
+    apiRequest<{ email: string; name: string }>("/api/auth/google/onboarding")
+      .then((res) => {
+        if (!active) return;
+        setEmail(res.email);
+        if (res.name) setFullName((prev) => prev || res.name);
+        setGoogleOnboarding(true);
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Google onboarding expired");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isGoogleMode]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -45,7 +69,7 @@ function RegisterFormInner() {
           fullName,
           email,
           phone,
-          password,
+          ...(googleOnboarding ? { googleOnboarding: true } : { password }),
           businessName,
           gstNumber,
           licenseNumber,
@@ -72,12 +96,36 @@ function RegisterFormInner() {
       <div className="rounded-3xl border border-black/[0.08] bg-white p-6 sm:p-8 shadow-[0_24px_60px_rgba(20,24,31,0.08)] space-y-6">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">
-            Create Your VyaparSetu Business Account
+            {googleOnboarding
+              ? "Complete Your Business Profile"
+              : "Create Your VyaparSetu Business Account"}
           </h1>
           <p className="mt-1 text-xs text-slate-600">
-            Select whether you operate as a wholesale distributor or retail kirana store.
+            {googleOnboarding
+              ? "Your Google email is verified. Choose your role and enter business details to activate your portal."
+              : "Select whether you operate as a wholesale distributor or retail kirana store."}
           </p>
         </div>
+
+        {googleOnboarding ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+            <span>
+              Google Verified Email: <strong>{email}</strong>
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <GoogleAuthButton label="Sign up with Google" />
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-black/[0.08]" />
+              <span className="mx-3 shrink-0 text-[11px] font-medium uppercase tracking-wider text-[#86868b]">
+                or register with email
+              </span>
+              <div className="flex-grow border-t border-black/[0.08]" />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
@@ -150,22 +198,25 @@ function RegisterFormInner() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
+                readOnly={googleOnboarding}
                 autoComplete="email"
                 placeholder="you@yourbusiness.com"
-                className={INPUT_CLASS}
+                className={`${INPUT_CLASS} ${googleOnboarding ? "bg-[#f5f5f7] text-[#6e6e73]" : ""}`}
               />
             </FormField>
-            <FormField label="Password (min 6 chars) *">
-              <input
-                type="password"
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="new-password"
-                className={INPUT_CLASS}
-              />
-            </FormField>
+            {!googleOnboarding && (
+              <FormField label="Password (min 6 chars) *">
+                <input
+                  type="password"
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="new-password"
+                  className={INPUT_CLASS}
+                />
+              </FormField>
+            )}
 
             <FormField
               label={

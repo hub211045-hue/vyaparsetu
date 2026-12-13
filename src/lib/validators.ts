@@ -29,21 +29,32 @@ const optSafeUrl = (max = 600) =>
       .optional()
   );
 
-export const registerSchema = z.object({
-  role: z.enum(["WHOLESALER", "SHOPKEEPER"]),
-  fullName: z.string().trim().min(2, "Full name is required").max(120),
-  email: z.string().trim().email("Valid email address is required").toLowerCase(),
-  phone: z.string().trim().min(8, "Valid phone number is required").max(20),
-  password: z.string().min(6, "Password must be at least 6 characters").max(100),
-  businessName: z.string().trim().min(2, "Business name is required").max(160),
-  gstNumber: optStr(30),
-  licenseNumber: optStr(50),
-  description: optStr(1000),
-  address: z.string().trim().min(3, "Business address is required").max(300),
-  city: z.string().trim().min(2, "City is required").max(80),
-  state: z.string().trim().min(2, "State is required").max(80),
-  pincode: z.string().trim().min(4, "Pincode is required").max(12),
-});
+export const registerSchema = z
+  .object({
+    role: z.enum(["WHOLESALER", "SHOPKEEPER"]),
+    fullName: z.string().trim().min(2, "Full name is required").max(120),
+    email: z.string().trim().email("Valid email address is required").toLowerCase(),
+    phone: z.string().trim().min(8, "Valid phone number is required").max(20),
+    password: z.string().max(100).optional(),
+    googleOnboarding: z.boolean().optional().default(false),
+    businessName: z.string().trim().min(2, "Business name is required").max(160),
+    gstNumber: optStr(30),
+    licenseNumber: optStr(50),
+    description: optStr(1000),
+    address: z.string().trim().min(3, "Business address is required").max(300),
+    city: z.string().trim().min(2, "City is required").max(80),
+    state: z.string().trim().min(2, "State is required").max(80),
+    pincode: z.string().trim().min(4, "Pincode is required").max(12),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.googleOnboarding && (!val.password || val.password.length < 6)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["password"],
+        message: "Password must be at least 6 characters",
+      });
+    }
+  });
 
 export const loginSchema = z.object({
   email: z.string().trim().email("Valid email is required").toLowerCase(),

@@ -1,10 +1,14 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, getRequestClientMeta, parseJsonBody } from "@/lib/api-response";
 import {
   attachSessionCookie,
+  clearTempAuthCookie,
   getHomeRouteForRole,
+  GOOGLE_ONBOARDING_COOKIE,
   hashPassword,
   signSessionToken,
+  verifyGoogleOnboardingToken,
 } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createBulkNotifications, createNotification } from "@/lib/notifications";
@@ -26,14 +30,40 @@ export async function POST(req: NextRequest) {
     if (!parsed.ok) return parsed.response;
 
     const data = parsed.data;
-    const existing = await prisma.profile.findUnique({
-      where: { email: data.email },
+    let resolvedEmail = data.email;
+    let googleSub: string | null = null;
+    let emailVerifiedAt: Date | null = null;
+
+    if (data.googleOnboarding) {
+      const onboardingCookie = req.cookies.get(GOOGLE_ONBOARDING_COOKIE)?.value;
+      const googleInfo = onboardingCookie
+        ? await verifyGoogleOnboardingToken(onboardingCookie)
+        : null;
+      if (!googleInfo) {
+        return apiError(
+          "Google verification session expired. Please click Continue with Google again.",
+          401
+        );
+      }
+      resolvedEmail = googleInfo.email;
+      googleSub = googleInfo.sub;
+      emailVerifiedAt = new Date();
+    }
+
+    const existing = await prisma.profile.findFirst({
+      where: googleSub
+        ? { OR: [{ email: resolvedEmail }, { googleSub }] }
+        : { email: resolvedEmail },
     });
     if (existing) {
       return apiError("An account with this email already exists", 409);
     }
 
-    const passwordHash = await hashPassword(data.password);
+    const rawSecret =
+      data.googleOnboarding || !data.password
+        ? randomBytes(24).toString("hex")
+        : data.password;
+    const passwordHash = await hashPassword(rawSecret);
     const baseSlug = slugify(data.businessName) || "business";
     const slugBytes = new Uint8Array(3);
     crypto.getRandomValues(slugBytes);
@@ -44,13 +74,15 @@ export async function POST(req: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const profile = await tx.profile.create({
         data: {
-          email: data.email,
+          email: resolvedEmail,
           passwordHash,
           fullName: data.fullName,
           phone: data.phone,
           role: data.role,
           status: "ACTIVE",
           isVerified: false,
+          googleSub,
+          emailVerifiedAt,
         },
       });
 
@@ -68,7 +100,7 @@ export async function POST(req: NextRequest) {
           state: data.state,
           pincode: data.pincode,
           phone: data.phone,
-          email: data.email,
+          email: resolvedEmail,
           verificationStatus: "PENDING",
           isActive: true,
         },
@@ -139,6 +171,9 @@ export async function POST(req: NextRequest) {
     );
 
     attachSessionCookie(response, token);
+    if (data.googleOnboarding) {
+      clearTempAuthCookie(response, GOOGLE_ONBOARDING_COOKIE);
+    }
     return response;
   } catch (error) {
     console.error("Register error:", error);

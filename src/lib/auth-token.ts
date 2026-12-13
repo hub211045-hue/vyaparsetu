@@ -157,7 +157,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });
-    if (payload.tokenUse === "mfa_challenge") return null;
+    if (payload.tokenUse) return null;
     const sid = String(payload.sid || payload.jti || "");
     if (!payload.sub || !sid || typeof payload.role !== "string") return null;
 
@@ -246,6 +246,133 @@ export async function verifyMfaChallengeToken(
   } catch {
     return null;
   }
+}
+
+export const GOOGLE_OAUTH_TX_COOKIE = "vs_google_oauth";
+export const GOOGLE_ONBOARDING_COOKIE = "vs_google_onboarding";
+export const MFA_PENDING_COOKIE = "vs_mfa_pending";
+
+export interface GoogleTxPayload {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+  nextPath: string;
+}
+
+export interface GoogleOnboardingPayload {
+  sub: string;
+  email: string;
+  name: string;
+}
+
+export async function signGoogleTxToken(data: GoogleTxPayload): Promise<string> {
+  return new SignJWT({
+    tokenUse: "google_oauth_tx",
+    state: data.state,
+    nonce: data.nonce,
+    codeVerifier: data.codeVerifier,
+    nextPath: data.nextPath,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(getSecretKey());
+}
+
+export async function verifyGoogleTxToken(token: string): Promise<GoogleTxPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+    if (
+      payload.tokenUse !== "google_oauth_tx" ||
+      typeof payload.state !== "string" ||
+      typeof payload.nonce !== "string" ||
+      typeof payload.codeVerifier !== "string"
+    ) {
+      return null;
+    }
+    return {
+      state: payload.state,
+      nonce: payload.nonce,
+      codeVerifier: payload.codeVerifier,
+      nextPath: typeof payload.nextPath === "string" ? payload.nextPath : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signGoogleOnboardingToken(
+  data: GoogleOnboardingPayload
+): Promise<string> {
+  return new SignJWT({
+    tokenUse: "google_onboarding",
+    email: data.email,
+    name: data.name,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
+    .setSubject(data.sub)
+    .setIssuedAt()
+    .setExpirationTime("15m")
+    .sign(getSecretKey());
+}
+
+export async function verifyGoogleOnboardingToken(
+  token: string
+): Promise<GoogleOnboardingPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+    if (
+      payload.tokenUse !== "google_onboarding" ||
+      !payload.sub ||
+      typeof payload.email !== "string"
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email.toLowerCase(),
+      name: typeof payload.name === "string" ? payload.name : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function attachTempAuthCookie(
+  response: NextResponse,
+  name: string,
+  value: string,
+  maxAgeSeconds = 600
+): void {
+  response.cookies.set(name, value, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: maxAgeSeconds,
+  });
+}
+
+export function clearTempAuthCookie(response: NextResponse, name: string): void {
+  response.cookies.set(name, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 0,
+  });
 }
 
 export function getHomeRouteForRole(role: UserRole): string {

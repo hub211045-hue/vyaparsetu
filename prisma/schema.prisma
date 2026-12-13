@@ -155,6 +155,7 @@ model Profile {
   totpTempSecretEnc String?       @map("totp_temp_secret_enc")
   totpBackupHashes  String[]      @default([]) @map("totp_backup_hashes")
   totpEnabledAt     DateTime?     @map("totp_enabled_at")
+  googleSub         String?       @unique @map("google_sub")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
 

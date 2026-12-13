@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 
 export interface DeliveryCapabilities {
   totp: true;
+  googleOAuth: boolean;
   emailOtp: boolean;
   smsOtp: boolean;
   emailProvider: string | null;
@@ -44,6 +45,7 @@ export function getDeliveryCapabilities(): DeliveryCapabilities {
   const smsProvider = detectSmsProvider();
   return {
     totp: true,
+    googleOAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     emailOtp: Boolean(emailProvider),
     smsOtp: Boolean(smsProvider),
     emailProvider,

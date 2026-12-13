@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -12,10 +12,22 @@ import {
   EyeOff,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
 import { useToast } from "@/components/ToastProvider";
 import { FormField, INPUT_CLASS, LoadingState } from "@/components/ui";
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_not_configured:
+    "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Vercel Environment Variables.",
+  cancelled: "Google sign-in was cancelled.",
+  google_denied: "Google denied authorization for sign-in.",
+  invalid_oauth_state: "Google sign-in session expired. Please try again.",
+  google_mismatch: "This email is already linked to a different Google account.",
+  account_inactive: "This account is currently inactive. Contact platform admin.",
+  google_callback_failed: "Unable to complete Google sign-in. Please try again.",
+};
 
 interface LoginResponse {
   user?: { fullName: string };
@@ -46,6 +58,32 @@ function LoginFormInner() {
   const [mfaCode, setMfaCode] = useState("");
   const [maskedTarget, setMaskedTarget] = useState<{ email?: string; phone?: string }>({});
   const [sendingOtp, setSendingOtp] = useState(false);
+
+  const oauthErrorParam = searchParams.get("oauth_error");
+  const mfaPendingParam = searchParams.get("mfa");
+  const oauthErrorMsg = oauthErrorParam
+    ? OAUTH_ERROR_MESSAGES[oauthErrorParam] || "Google sign-in failed."
+    : "";
+
+  useEffect(() => {
+    if (mfaPendingParam !== "1") return;
+    let active = true;
+    apiRequest<LoginResponse>("/api/auth/login/pending-2fa")
+      .then((data) => {
+        if (!active || !data.requiresTwoFactor || !data.challengeToken) return;
+        const methods = data.availableMethods?.length
+          ? data.availableMethods
+          : (["TOTP", "BACKUP_CODE"] as const);
+        setChallengeToken(data.challengeToken);
+        setAvailableMethods([...methods]);
+        setMfaMethod(methods[0]);
+        setMaskedTarget({ email: data.maskedEmail, phone: data.maskedPhone });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mfaPendingParam]);
 
   function completeRedirect(defaultRoute: string) {
     const nextUrl = searchParams.get("next");
@@ -154,14 +192,25 @@ function LoginFormInner() {
           </p>
         </div>
 
-        {error && (
+        {(error || oauthErrorMsg) && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
-            {error}
+            {error || oauthErrorMsg}
           </div>
         )}
 
         {!challengeToken ? (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-4">
+            <GoogleAuthButton nextPath={searchParams.get("next")} />
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-black/[0.08]" />
+              <span className="mx-3 shrink-0 text-[11px] font-medium uppercase tracking-wider text-[#86868b]">
+                or sign in with email
+              </span>
+              <div className="flex-grow border-t border-black/[0.08]" />
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
             <FormField label="Business Email Address">
               <input
                 type="email"
@@ -219,7 +268,8 @@ function LoginFormInner() {
               {submitting ? "Signing in..." : "Sign In"}
               <ArrowRight className="h-4 w-4" />
             </button>
-          </form>
+            </form>
+          </div>
         ) : (
           <form onSubmit={handleVerify2fa} className="space-y-4">
             <div className="rounded-xl border border-[#0071e3]/20 bg-[#0071e3]/[0.06] px-3.5 py-2.5 text-xs text-[#1d1d1f]">

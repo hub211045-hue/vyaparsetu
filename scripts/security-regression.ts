@@ -3,13 +3,18 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import {
   hashPassword,
+  signGoogleOnboardingToken,
+  signGoogleTxToken,
   signMfaChallengeToken,
   signSessionToken,
+  verifyGoogleOnboardingToken,
+  verifyGoogleTxToken,
   verifyMfaChallengeToken,
   verifyPassword,
   verifySessionToken,
 } from "../src/lib/auth-token";
 import { checkRateLimit } from "../src/lib/rate-limit";
+import { sanitizeSafeRedirect } from "../src/lib/services/google-oauth.service";
 import { normalizePhoneNumber } from "../src/lib/services/messaging.service";
 import {
   consumeBackupCode,
@@ -84,6 +89,30 @@ async function runSecurityRegressionSuite() {
   const verifiedChallenge = await verifyMfaChallengeToken(challengeToken);
   assert.ok(verifiedChallenge && verifiedChallenge.sub === "user_test_1");
   assert.equal(await verifySessionToken(challengeToken), null);
+
+  const googleTxToken = await signGoogleTxToken({
+    state: "state123",
+    nonce: "nonce123",
+    codeVerifier: "verifier123",
+    nextPath: "/shopkeeper",
+  });
+  const verifiedGoogleTx = await verifyGoogleTxToken(googleTxToken);
+  assert.ok(verifiedGoogleTx && verifiedGoogleTx.state === "state123");
+  assert.equal(await verifySessionToken(googleTxToken), null);
+
+  const googleOnboardingToken = await signGoogleOnboardingToken({
+    sub: "google_sub_1",
+    email: "Partner@Gmail.COM",
+    name: "Partner Name",
+  });
+  const verifiedOnboarding = await verifyGoogleOnboardingToken(googleOnboardingToken);
+  assert.ok(verifiedOnboarding && verifiedOnboarding.email === "partner@gmail.com");
+  assert.equal(await verifySessionToken(googleOnboardingToken), null);
+
+  assert.equal(sanitizeSafeRedirect("//evil.com"), "");
+  assert.equal(sanitizeSafeRedirect("/\\evil.com"), "");
+  assert.equal(sanitizeSafeRedirect("https://evil.com"), "");
+  assert.equal(sanitizeSafeRedirect("/shopkeeper/orders"), "/shopkeeper/orders");
 
   const unsignedHeader = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
   const forgedPayload = Buffer.from(
