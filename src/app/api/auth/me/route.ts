@@ -19,6 +19,10 @@ export async function GET() {
       status: profile.status,
       isVerified: profile.isVerified,
       avatarUrl: profile.avatarUrl,
+      emailVerifiedAt: profile.emailVerifiedAt,
+      phoneVerifiedAt: profile.phoneVerifiedAt,
+      totpEnabled: profile.totpEnabled,
+      totpEnabledAt: profile.totpEnabledAt,
       lastLoginAt: profile.lastLoginAt,
       loginCount: profile.loginCount,
       createdAt: profile.createdAt,
@@ -36,12 +40,14 @@ export async function PATCH(req: NextRequest) {
     if (!parsed.ok) return parsed.response;
 
     const d = parsed.data;
+    const phoneChanged = Boolean(d.phone && d.phone !== auth.ctx.profile.phone);
     const updated = await prisma.$transaction(async (tx) => {
       const profile = await tx.profile.update({
         where: { id: auth.ctx.profile.id },
         data: {
           ...(d.fullName ? { fullName: d.fullName } : {}),
           ...(d.phone ? { phone: d.phone } : {}),
+          ...(phoneChanged ? { phoneVerifiedAt: null } : {}),
           ...(d.avatarUrl !== undefined ? { avatarUrl: d.avatarUrl } : {}),
         },
       });
@@ -79,6 +85,10 @@ export async function PATCH(req: NextRequest) {
         status: updated.profile.status,
         isVerified: updated.profile.isVerified,
         avatarUrl: updated.profile.avatarUrl,
+        emailVerifiedAt: updated.profile.emailVerifiedAt,
+        phoneVerifiedAt: updated.profile.phoneVerifiedAt,
+        totpEnabled: updated.profile.totpEnabled,
+        totpEnabledAt: updated.profile.totpEnabledAt,
         lastLoginAt: updated.profile.lastLoginAt,
         loginCount: updated.profile.loginCount,
       },

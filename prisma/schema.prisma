@@ -124,6 +124,18 @@ enum ComplaintStatus {
   DISMISSED
 }
 
+enum OtpChannel {
+  EMAIL
+  SMS
+}
+
+enum OtpPurpose {
+  LOGIN_2FA
+  EMAIL_VERIFY
+  PHONE_VERIFY
+  PASSWORD_RESET
+}
+
 model Profile {
   id           String        @id @default(cuid())
   email        String        @unique
@@ -134,10 +146,17 @@ model Profile {
   status       AccountStatus @default(ACTIVE)
   isVerified   Boolean       @default(false) @map("is_verified")
   avatarUrl    String?       @map("avatar_url")
-  lastLoginAt  DateTime?     @map("last_login_at")
-  loginCount   Int           @default(0) @map("login_count")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
+  lastLoginAt       DateTime?     @map("last_login_at")
+  loginCount        Int           @default(0) @map("login_count")
+  emailVerifiedAt   DateTime?     @map("email_verified_at")
+  phoneVerifiedAt   DateTime?     @map("phone_verified_at")
+  totpEnabled       Boolean       @default(false) @map("totp_enabled")
+  totpSecretEnc     String?       @map("totp_secret_enc")
+  totpTempSecretEnc String?       @map("totp_temp_secret_enc")
+  totpBackupHashes  String[]      @default([]) @map("totp_backup_hashes")
+  totpEnabledAt     DateTime?     @map("totp_enabled_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
 
   business           Business?
   notifications      Notification[]
@@ -146,6 +165,7 @@ model Profile {
   complaintsFiled    Complaint[]
   passwordResetToken PasswordResetToken[]
   sessions           UserSession[]
+  otpVerifications   OtpVerification[]
 
   @@index([role])
   @@index([status])
@@ -638,4 +658,23 @@ model UserSession {
 
   @@index([profileId, revokedAt, expiresAt])
   @@map("user_sessions")
+}
+
+model OtpVerification {
+  id          String     @id @default(cuid())
+  profileId   String     @map("profile_id")
+  channel     OtpChannel
+  purpose     OtpPurpose
+  destination String
+  codeHash    String     @map("code_hash")
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5) @map("max_attempts")
+  expiresAt   DateTime   @map("expires_at")
+  consumedAt  DateTime?  @map("consumed_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, channel, purpose, createdAt])
+  @@map("otp_verifications")
 }

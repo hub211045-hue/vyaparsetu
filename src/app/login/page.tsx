@@ -18,8 +18,13 @@ import { useToast } from "@/components/ToastProvider";
 import { FormField, INPUT_CLASS, LoadingState } from "@/components/ui";
 
 interface LoginResponse {
-  user: { fullName: string };
-  redirectTo: string;
+  user?: { fullName: string };
+  redirectTo?: string;
+  requiresTwoFactor?: boolean;
+  challengeToken?: string;
+  availableMethods?: Array<"TOTP" | "BACKUP_CODE" | "EMAIL" | "SMS">;
+  maskedEmail?: string;
+  maskedPhone?: string;
 }
 
 function LoginFormInner() {
@@ -33,6 +38,28 @@ function LoginFormInner() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [availableMethods, setAvailableMethods] = useState<
+    Array<"TOTP" | "BACKUP_CODE" | "EMAIL" | "SMS">
+  >(["TOTP", "BACKUP_CODE"]);
+  const [mfaMethod, setMfaMethod] = useState<"TOTP" | "BACKUP_CODE" | "EMAIL" | "SMS">("TOTP");
+  const [mfaCode, setMfaCode] = useState("");
+  const [maskedTarget, setMaskedTarget] = useState<{ email?: string; phone?: string }>({});
+  const [sendingOtp, setSendingOtp] = useState(false);
+
+  function completeRedirect(defaultRoute: string) {
+    const nextUrl = searchParams.get("next");
+    const safeNext =
+      nextUrl &&
+      nextUrl.startsWith("/") &&
+      !nextUrl.startsWith("//") &&
+      !nextUrl.startsWith("/\\")
+        ? nextUrl
+        : defaultRoute;
+    router.push(safeNext);
+    router.refresh();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -42,23 +69,72 @@ function LoginFormInner() {
         method: "POST",
         body: { email, password },
       });
-      pushToast(`Welcome back, ${data.user.fullName}!`, "success");
-      const nextUrl = searchParams.get("next");
-      const safeNext =
-        nextUrl &&
-        nextUrl.startsWith("/") &&
-        !nextUrl.startsWith("//") &&
-        !nextUrl.startsWith("/\\")
-          ? nextUrl
-          : data.redirectTo;
-      router.push(safeNext);
-      router.refresh();
+
+      if (data.requiresTwoFactor && data.challengeToken) {
+        const methods = data.availableMethods?.length
+          ? data.availableMethods
+          : (["TOTP", "BACKUP_CODE"] as const);
+        setChallengeToken(data.challengeToken);
+        setAvailableMethods([...methods]);
+        setMfaMethod(methods[0]);
+        setMfaCode("");
+        setMaskedTarget({ email: data.maskedEmail, phone: data.maskedPhone });
+        pushToast("Enter your 2-factor verification code to complete sign-in.", "info");
+        return;
+      }
+
+      pushToast(`Welcome back, ${data.user?.fullName ?? "Partner"}!`, "success");
+      completeRedirect(data.redirectTo || "/");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Sign in failed";
       setError(msg);
       pushToast(msg, "error");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleVerify2fa(e: React.FormEvent) {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      const data = await apiRequest<LoginResponse>("/api/auth/login/verify-2fa", {
+        method: "POST",
+        body: {
+          challengeToken,
+          method: mfaMethod,
+          code: mfaCode,
+        },
+      });
+      pushToast(`Welcome back, ${data.user?.fullName ?? "Partner"}!`, "success");
+      completeRedirect(data.redirectTo || "/");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "2FA verification failed";
+      setError(msg);
+      pushToast(msg, "error");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSendLoginOtp(channel: "EMAIL" | "SMS") {
+    if (!challengeToken) return;
+    setSendingOtp(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ message?: string }>("/api/auth/otp/send", {
+        method: "POST",
+        body: { channel, purpose: "LOGIN_2FA", challengeToken },
+      });
+      pushToast(res.message || "OTP sent", "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to send OTP";
+      setError(msg);
+      pushToast(msg, "error");
+    } finally {
+      setSendingOtp(false);
     }
   }
 
@@ -84,65 +160,161 @@ function LoginFormInner() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <FormField label="Business Email Address">
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="email"
-              placeholder="you@yourbusiness.com"
-              className={INPUT_CLASS}
-            />
-          </FormField>
-
-          <FormField
-            label="Password"
-            rightAction={
-              <Link
-                href="/forgot-password"
-                className="text-xs font-semibold text-[#0071e3] hover:underline flex items-center gap-1"
-              >
-                <KeyRound className="h-3 w-3" />
-                Forgot Password?
-              </Link>
-            }
-          >
-            <div className="relative">
+        {!challengeToken ? (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <FormField label="Business Email Address">
               <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                className={`${INPUT_CLASS} pr-10`}
+                autoComplete="email"
+                placeholder="you@yourbusiness.com"
+                className={INPUT_CLASS}
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-          </FormField>
+            </FormField>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0071e3] px-4 py-3 text-sm font-bold text-white hover:bg-[#005bb5] disabled:opacity-60 shadow-sm hover:-translate-y-0.5 transition-all"
-          >
-            {submitting ? "Signing in..." : "Sign In"}
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </form>
+            <FormField
+              label="Password"
+              rightAction={
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-semibold text-[#0071e3] hover:underline flex items-center gap-1"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  Forgot Password?
+                </Link>
+              }
+            >
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  className={`${INPUT_CLASS} pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </FormField>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0071e3] px-4 py-3 text-sm font-bold text-white hover:bg-[#005bb5] disabled:opacity-60 shadow-sm hover:-translate-y-0.5 transition-all"
+            >
+              {submitting ? "Signing in..." : "Sign In"}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerify2fa} className="space-y-4">
+            <div className="rounded-xl border border-[#0071e3]/20 bg-[#0071e3]/[0.06] px-3.5 py-2.5 text-xs text-[#1d1d1f]">
+              <p className="font-semibold">Two-Factor Verification Required</p>
+              <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                Choose a verification method below to finish signing into your portal.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {availableMethods.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    setMfaMethod(m);
+                    setMfaCode("");
+                    setError("");
+                  }}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    mfaMethod === m
+                      ? "bg-[#1d1d1f] text-white"
+                      : "bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f]"
+                  }`}
+                >
+                  {m === "TOTP"
+                    ? "Google Authenticator"
+                    : m === "BACKUP_CODE"
+                      ? "Backup Code"
+                      : m === "EMAIL"
+                        ? "Email OTP"
+                        : "SMS OTP"}
+                </button>
+              ))}
+            </div>
+
+            {(mfaMethod === "EMAIL" || mfaMethod === "SMS") && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.08] bg-[#f5f5f7] px-3 py-2 text-xs">
+                <span className="text-[#6e6e73]">
+                  Send code to{" "}
+                  <strong className="text-[#1d1d1f]">
+                    {mfaMethod === "EMAIL" ? maskedTarget.email : maskedTarget.phone}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={sendingOtp}
+                  onClick={() => handleSendLoginOtp(mfaMethod)}
+                  className="rounded-full bg-white border border-black/[0.1] px-3 py-1 text-xs font-semibold text-[#0071e3] hover:bg-black/[0.03] disabled:opacity-50"
+                >
+                  {sendingOtp ? "Sending..." : "Send OTP"}
+                </button>
+              </div>
+            )}
+
+            <FormField
+              label={
+                mfaMethod === "BACKUP_CODE"
+                  ? "Single-Use Backup Recovery Code"
+                  : "6-Digit Verification Code"
+              }
+            >
+              <input
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                required
+                inputMode={mfaMethod === "BACKUP_CODE" ? "text" : "numeric"}
+                maxLength={12}
+                placeholder={mfaMethod === "BACKUP_CODE" ? "XXXX-XXXX" : "123456"}
+                className={`${INPUT_CLASS} font-mono tracking-widest text-center`}
+              />
+            </FormField>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0071e3] px-4 py-3 text-sm font-bold text-white hover:bg-[#005bb5] disabled:opacity-60 shadow-sm transition-all"
+            >
+              {submitting ? "Verifying..." : "Verify & Sign In"}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setChallengeToken(null);
+                setMfaCode("");
+                setError("");
+              }}
+              className="w-full text-center text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
+            >
+              Back to Email &amp; Password
+            </button>
+          </form>
+        )}
 
         <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#1d1d1f]">
           <ShieldCheck className="h-4 w-4 text-[#0071e3] shrink-0 mt-0.5" />

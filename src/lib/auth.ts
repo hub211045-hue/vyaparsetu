@@ -1,13 +1,16 @@
 import { redirect } from "next/navigation";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type { Business, Profile, UserRole } from "@prisma/client";
+import { apiOk, getRequestClientMeta } from "./api-response";
 import {
+  attachSessionCookie,
   getHomeRouteForRole,
   getSessionFromCookies,
+  signSessionToken,
   type SessionPayload,
 } from "./auth-token";
 import { prisma } from "./db";
-import { verifyPersistedSession } from "./services/session.service";
+import { recordLoginSession, verifyPersistedSession } from "./services/session.service";
 
 export * from "./auth-token";
 
@@ -101,4 +104,51 @@ export async function requireApiSession(
     };
   }
   return { ok: true, ctx };
+}
+
+/**
+ * Records a persisted session in PostgreSQL, signs the HTTP-only session JWT, and builds the login JSON response.
+ */
+export async function createAuthenticatedLoginResponse(
+  req: NextRequest,
+  profile: Profile,
+  business: Business | null
+): Promise<NextResponse> {
+  const clientMeta = getRequestClientMeta(req);
+  const session = await prisma.$transaction((tx) =>
+    recordLoginSession(tx, {
+      profileId: profile.id,
+      meta: clientMeta,
+    })
+  );
+
+  const token = await signSessionToken({
+    sid: session.id,
+    sub: profile.id,
+    role: profile.role,
+    email: profile.email,
+    fullName: profile.fullName,
+    businessId: business?.id ?? null,
+    businessName: business?.businessName ?? null,
+    businessType: business?.type ?? null,
+  });
+
+  const response = apiOk({
+    user: {
+      id: profile.id,
+      email: profile.email,
+      fullName: profile.fullName,
+      phone: profile.phone,
+      role: profile.role,
+      status: profile.status,
+      totpEnabled: profile.totpEnabled,
+      emailVerifiedAt: profile.emailVerifiedAt,
+      phoneVerifiedAt: profile.phoneVerifiedAt,
+    },
+    business,
+    redirectTo: getHomeRouteForRole(profile.role),
+  });
+
+  attachSessionCookie(response, token);
+  return response;
 }

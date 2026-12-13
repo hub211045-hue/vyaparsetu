@@ -1,14 +1,14 @@
 import { NextRequest } from "next/server";
-import { apiError, apiOk, getRequestClientMeta, parseJsonBody } from "@/lib/api-response";
+import { apiError, apiOk, parseJsonBody } from "@/lib/api-response";
 import {
-  attachSessionCookie,
-  getHomeRouteForRole,
-  signSessionToken,
+  createAuthenticatedLoginResponse,
+  signMfaChallengeToken,
   verifyPassword,
 } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { recordLoginSession } from "@/lib/services/session.service";
+import { getDeliveryCapabilities } from "@/lib/services/messaging.service";
+import { maskEmail, maskPhone } from "@/lib/services/otp.service";
 import { loginSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
       windowMs: 15 * 60 * 1000,
     });
     if (!accountLimited.allowed) return accountLimited.response;
+
     const profile = await prisma.profile.findUnique({
       where: { email },
       include: { business: true },
@@ -47,40 +48,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const clientMeta = getRequestClientMeta(req);
-    const session = await prisma.$transaction((tx) =>
-      recordLoginSession(tx, {
-        profileId: profile.id,
-        meta: clientMeta,
-      })
-    );
+    if (profile.totpEnabled && profile.totpSecretEnc) {
+      const challengeToken = await signMfaChallengeToken(profile.id);
+      const caps = getDeliveryCapabilities();
+      const availableMethods: Array<"TOTP" | "BACKUP_CODE" | "EMAIL" | "SMS"> = [
+        "TOTP",
+        "BACKUP_CODE",
+      ];
+      if (caps.emailOtp && profile.emailVerifiedAt) {
+        availableMethods.push("EMAIL");
+      }
+      if (caps.smsOtp && profile.phoneVerifiedAt) {
+        availableMethods.push("SMS");
+      }
 
-    const token = await signSessionToken({
-      sid: session.id,
-      sub: profile.id,
-      role: profile.role,
-      email: profile.email,
-      fullName: profile.fullName,
-      businessId: profile.business?.id ?? null,
-      businessName: profile.business?.businessName ?? null,
-      businessType: profile.business?.type ?? null,
-    });
+      return apiOk({
+        requiresTwoFactor: true,
+        challengeToken,
+        availableMethods,
+        maskedEmail: maskEmail(profile.email),
+        maskedPhone: maskPhone(profile.phone),
+      });
+    }
 
-    const response = apiOk({
-      user: {
-        id: profile.id,
-        email: profile.email,
-        fullName: profile.fullName,
-        phone: profile.phone,
-        role: profile.role,
-        status: profile.status,
-      },
-      business: profile.business,
-      redirectTo: getHomeRouteForRole(profile.role),
-    });
-
-    attachSessionCookie(response, token);
-    return response;
+    return createAuthenticatedLoginResponse(req, profile, profile.business);
   } catch (error) {
     console.error("Login error:", error);
     return apiError("Unable to sign in", 500);

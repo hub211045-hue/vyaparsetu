@@ -6,6 +6,7 @@ import { apiRequest } from "@/lib/api-client";
 import { formatDate } from "@/lib/utils";
 import { useToast } from "./ToastProvider";
 import { ActiveSessionsCard } from "./settings/ActiveSessionsCard";
+import { TwoFactorSecurityCard } from "./settings/TwoFactorSecurityCard";
 import {
   Card,
   FormField,
@@ -302,6 +303,8 @@ export function ProfileSettingsView() {
           </div>
         </Card>
       </form>
+
+      <TwoFactorSecurityCard />
 
       <ActiveSessionsCard />
 

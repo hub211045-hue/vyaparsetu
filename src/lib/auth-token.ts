@@ -45,14 +45,20 @@ function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-function getSecretKey(): Uint8Array {
+function getRawSecret(): string {
   const secret = process.env.AUTH_SECRET;
   if (!secret && process.env.NODE_ENV === "production") {
     throw new Error("AUTH_SECRET environment variable must be set in production");
   }
-  return new TextEncoder().encode(
-    secret || "vyaparsetu-local-dev-secret-change-in-production-min32"
-  );
+  return secret || "vyaparsetu-local-dev-secret-change-in-production-min32";
+}
+
+function getSecretKey(): Uint8Array {
+  return new TextEncoder().encode(getRawSecret());
+}
+
+export function getAppSecretMaterial(): string {
+  return getRawSecret();
 }
 
 /**
@@ -151,6 +157,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });
+    if (payload.tokenUse === "mfa_challenge") return null;
     const sid = String(payload.sid || payload.jti || "");
     if (!payload.sub || !sid || typeof payload.role !== "string") return null;
 
@@ -208,6 +215,37 @@ export async function getSessionFromRequest(req: NextRequest): Promise<SessionPa
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   return verifySessionToken(token);
+}
+
+export async function signMfaChallengeToken(profileId: string): Promise<string> {
+  const jti = crypto.randomUUID();
+  return new SignJWT({ tokenUse: "mfa_challenge" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
+    .setSubject(profileId)
+    .setJti(jti)
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(getSecretKey());
+}
+
+export async function verifyMfaChallengeToken(
+  token: string
+): Promise<{ sub: string; jti: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+    if (payload.tokenUse !== "mfa_challenge" || !payload.sub || !payload.jti) {
+      return null;
+    }
+    return { sub: payload.sub, jti: String(payload.jti) };
+  } catch {
+    return null;
+  }
 }
 
 export function getHomeRouteForRole(role: UserRole): string {

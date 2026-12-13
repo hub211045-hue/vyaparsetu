@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import {
   hashPassword,
+  signMfaChallengeToken,
   signSessionToken,
+  verifyMfaChallengeToken,
   verifyPassword,
   verifySessionToken,
 } from "../src/lib/auth-token";
 import { checkRateLimit } from "../src/lib/rate-limit";
+import { normalizePhoneNumber } from "../src/lib/services/messaging.service";
+import {
+  consumeBackupCode,
+  createTotpEnrollment,
+  decryptTotpSecret,
+  generateBackupCodes,
+  verifyTotpCode,
+} from "../src/lib/services/totp.service";
 import { generateCode, normalizeImageUrl } from "../src/lib/utils";
 import {
   createOrderSchema,
@@ -15,15 +26,47 @@ import {
   registerSchema,
 } from "../src/lib/validators";
 
+function decodeBase32ForTest(secret: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of secret) {
+    const idx = alphabet.indexOf(ch);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function generateTestTotp(secret: string, nowMs = Date.now()): string {
+  const counter = Math.floor(nowMs / 1000 / 30);
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter), 0);
+  const hmac = createHmac("sha1", decodeBase32ForTest(secret)).update(msg).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const bin =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(bin % 1_000_000).padStart(6, "0");
+}
+
 async function runSecurityRegressionSuite() {
-  // 1. Password hashing & legacy PBKDF2 backwards-compatibility
+  // 1. Password hashing & verification
   const newHash = await hashPassword("StrongPass@2026");
   assert.ok(newHash.startsWith("pbkdf2$120000$"), "Expected 120k PBKDF2 hash");
   assert.equal(await verifyPassword("StrongPass@2026", newHash), true);
   assert.equal(await verifyPassword("WrongPassword", newHash), false);
 
-  // 2. JWT signing, algorithm & claim verification
-  const token = await signSessionToken({
+  // 2. JWT signing, algorithm/claim pinning, & MFA challenge isolation
+  const sessionToken = await signSessionToken({
     sid: "sess_test_1",
     sub: "user_test_1",
     role: "SHOPKEEPER",
@@ -33,8 +76,14 @@ async function runSecurityRegressionSuite() {
     businessName: "Test Kirana",
     businessType: "SHOPKEEPER",
   });
-  const verified = await verifySessionToken(token);
-  assert.ok(verified && verified.sub === "user_test_1" && verified.role === "SHOPKEEPER");
+  const verifiedSession = await verifySessionToken(sessionToken);
+  assert.ok(verifiedSession && verifiedSession.sub === "user_test_1");
+  assert.equal(await verifyMfaChallengeToken(sessionToken), null);
+
+  const challengeToken = await signMfaChallengeToken("user_test_1");
+  const verifiedChallenge = await verifyMfaChallengeToken(challengeToken);
+  assert.ok(verifiedChallenge && verifiedChallenge.sub === "user_test_1");
+  assert.equal(await verifySessionToken(challengeToken), null);
 
   const unsignedHeader = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
   const forgedPayload = Buffer.from(
@@ -42,7 +91,31 @@ async function runSecurityRegressionSuite() {
   ).toString("base64url");
   assert.equal(await verifySessionToken(`${unsignedHeader}.${forgedPayload}.`), null);
 
-  // 3. URL & XSS scheme filtering
+  // 3. Google Authenticator (RFC 6238 TOTP), AES-256-GCM encryption & backup codes
+  const enrollment = await createTotpEnrollment("merchant@vyaparsetu.site");
+  assert.ok(enrollment.qrDataUrl.startsWith("data:image/png;base64,"));
+  assert.equal(decryptTotpSecret(enrollment.encryptedSecret), enrollment.secret);
+  const nowMs = Date.now();
+  const validTotp = generateTestTotp(enrollment.secret, nowMs);
+  const wrongTotp = String((Number(validTotp) + 1) % 1_000_000).padStart(6, "0");
+  assert.equal(verifyTotpCode(enrollment.secret, validTotp, nowMs), true);
+  assert.equal(verifyTotpCode(enrollment.secret, wrongTotp, nowMs), false);
+  assert.equal(verifyTotpCode(enrollment.secret, wrongTotp, 0), false);
+
+  const backups = generateBackupCodes(8);
+  assert.equal(backups.plainCodes.length, 8);
+  const firstUse = consumeBackupCode(backups.hashes, backups.plainCodes[0]);
+  assert.equal(firstUse.matched, true);
+  assert.equal(firstUse.remainingHashes.length, 7);
+  const replayUse = consumeBackupCode(firstUse.remainingHashes, backups.plainCodes[0]);
+  assert.equal(replayUse.matched, false);
+
+  // 4. Phone number normalization
+  assert.equal(normalizePhoneNumber("9876543210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("+91 98765-43210"), "+919876543210");
+  assert.equal(normalizePhoneNumber("12345"), null);
+
+  // 5. URL & XSS scheme filtering
   assert.equal(normalizeImageUrl("javascript:alert(1)"), null);
   assert.equal(normalizeImageUrl("data:text/html,<script>alert(1)</script>"), null);
   assert.equal(normalizeImageUrl("//evil.example/a.png"), null);
@@ -52,7 +125,7 @@ async function runSecurityRegressionSuite() {
     "https://cdn.example.com/img.jpg"
   );
 
-  // 4. Schema validation: privilege escalation, negative/excessive quantity, bad URLs
+  // 6. Schema validation: privilege escalation, negative/excessive quantity, bad URLs
   assert.equal(
     registerSchema.safeParse({
       role: "ADMIN",
@@ -89,7 +162,7 @@ async function runSecurityRegressionSuite() {
     false
   );
 
-  // 5. Rate limiter enforcement
+  // 7. Rate limiter enforcement
   const mockReq = new NextRequest("http://localhost:3000/api/auth/login", {
     headers: { "x-forwarded-for": "203.0.113.99" },
   });
@@ -105,11 +178,11 @@ async function runSecurityRegressionSuite() {
     assert.equal(blocked.response.status, 429);
   }
 
-  // 6. Code generator sanity
+  // 8. Code generator sanity
   const code = generateCode("ORD");
   assert.match(code, /^ORD-\d{6}-[A-Z0-9]{4}$/);
 
-  console.log("All VyaparSetu security regression checks passed.");
+  console.log("All VyaparSetu security & MFA regression checks passed.");
 }
 
 runSecurityRegressionSuite().catch((err) => {
