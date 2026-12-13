@@ -65,6 +65,7 @@ export async function PATCH(
       const order = await transitionOrderStatus({
         orderId: existing.id,
         nextStatus: "CANCELLED",
+        expectedCurrentStatuses: ["PENDING"],
         deliveryNote: parsed.data.notes || "Cancelled by shopkeeper before acceptance.",
         actorProfileId: auth.ctx.profile.id,
       });

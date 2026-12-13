@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { OrderStatus } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
 import { ORDER_SELECT_FULL } from "@/lib/business-ops";
-import { prisma } from "@/lib/db";
+import { withRls } from "@/lib/db";
 import { serializeDecimals } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
@@ -15,14 +15,23 @@ export async function GET(req: NextRequest) {
       ? (statusParam as OrderStatus)
       : undefined;
 
-  const orders = await prisma.order.findMany({
-    where: {
-      wholesalerId: auth.ctx.business!.id,
-      ...(statusFilter ? { status: statusFilter } : {}),
+  const business = auth.ctx.business!;
+  const orders = await withRls(
+    {
+      profileId: auth.ctx.profile.id,
+      businessId: business.id,
+      role: "WHOLESALER",
     },
-    include: ORDER_SELECT_FULL,
-    orderBy: { createdAt: "desc" },
-  });
+    (tx) =>
+      tx.order.findMany({
+        where: {
+          wholesalerId: business.id,
+          ...(statusFilter ? { status: statusFilter } : {}),
+        },
+        include: ORDER_SELECT_FULL,
+        orderBy: { createdAt: "desc" },
+      })
+  );
 
   return NextResponse.json(serializeDecimals({ orders }));
 }

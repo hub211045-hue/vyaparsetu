@@ -51,7 +51,10 @@ export function generateCode(prefix: string): string {
   const y = now.getFullYear().toString().slice(-2);
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+  const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const randomBytes = new Uint8Array(4);
+  crypto.getRandomValues(randomBytes);
+  const rand = Array.from(randomBytes, (b) => alphabet[b % alphabet.length]).join("");
   return `${prefix}-${y}${m}${d}-${rand}`;
 }
 
@@ -75,9 +78,21 @@ export function serializeDecimals<T>(value: T): T {
   return out as T;
 }
 
+function isSafeImageSrc(candidate: string): boolean {
+  if (candidate.startsWith("/") && !candidate.startsWith("//") && !candidate.startsWith("/\\")) {
+    return true;
+  }
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Unwraps Google Images redirect links (`google.com/imgres?imgurl=...`) into clean
- * direct image URLs so user-added products always render reliably.
+ * direct image URLs and rejects unsafe schemes (`javascript:`, `data:`, protocol-relative).
  */
 export function normalizeImageUrl(rawUrl?: string | null): string | null {
   if (!rawUrl) return null;
@@ -86,11 +101,12 @@ export function normalizeImageUrl(rawUrl?: string | null): string | null {
   try {
     if (trimmed.includes("google.com/imgres")) {
       const parsed = new URL(trimmed);
-      const inner = parsed.searchParams.get("imgurl");
-      if (inner) return inner;
+      const inner = parsed.searchParams.get("imgurl")?.trim();
+      if (inner && isSafeImageSrc(inner)) return inner;
+      return null;
     }
   } catch {
-    // Keep original trimmed URL when not a valid absolute URL
+    // Fall through to safe-scheme validation
   }
-  return trimmed;
+  return isSafeImageSrc(trimmed) ? trimmed : null;
 }

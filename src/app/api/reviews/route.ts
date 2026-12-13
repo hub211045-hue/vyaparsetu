@@ -15,6 +15,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
 
+    if (auth.ctx.business && parsed.data.businessId === auth.ctx.business.id) {
+      return NextResponse.json(
+        { error: "You cannot review your own business" },
+        { status: 400 }
+      );
+    }
+
+    const target = await prisma.business.findFirst({
+      where: { id: parsed.data.businessId, isActive: true },
+      select: { id: true },
+    });
+    if (!target) {
+      return NextResponse.json({ error: "Business not found" }, { status: 404 });
+    }
+
     const review = await prisma.businessReview.upsert({
       where: {
         businessId_reviewerProfileId: {

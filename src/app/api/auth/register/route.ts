@@ -8,11 +8,19 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { createBulkNotifications, createNotification } from "@/lib/notifications";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { recordLoginSession } from "@/lib/services/session.service";
 import { slugify } from "@/lib/utils";
 import { registerSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, {
+    key: "auth-register",
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!limited.allowed) return limited.response;
+
   try {
     const parsed = await parseJsonBody(req, registerSchema);
     if (!parsed.ok) return parsed.response;
@@ -27,7 +35,10 @@ export async function POST(req: NextRequest) {
 
     const passwordHash = await hashPassword(data.password);
     const baseSlug = slugify(data.businessName) || "business";
-    const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+    const slugBytes = new Uint8Array(3);
+    crypto.getRandomValues(slugBytes);
+    const slugSuffix = Array.from(slugBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const uniqueSlug = `${baseSlug}-${slugSuffix}`;
     const clientMeta = getRequestClientMeta(req);
 
     const result = await prisma.$transaction(async (tx) => {

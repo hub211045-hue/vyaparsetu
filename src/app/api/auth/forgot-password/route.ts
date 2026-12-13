@@ -2,12 +2,20 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, parseJsonBody } from "@/lib/api-response";
 import { prisma } from "@/lib/db";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const forgotSchema = z.object({
   email: z.string().trim().email("Valid email is required").toLowerCase(),
 });
 
 export async function POST(req: NextRequest) {
+  const limited = checkRateLimit(req, {
+    key: "auth-forgot",
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!limited.allowed) return limited.response;
+
   try {
     const parsed = await parseJsonBody(req, forgotSchema);
     if (!parsed.ok) return parsed.response;
@@ -17,18 +25,32 @@ export async function POST(req: NextRequest) {
     });
 
     if (profile) {
-      const randomBytes = new Uint8Array(24);
-      crypto.getRandomValues(randomBytes);
-      const token = Array.from(randomBytes, (b) => b.toString(16).padStart(2, "0")).join("");
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-
-      await prisma.passwordResetToken.create({
-        data: {
-          profileId: profile.id,
-          token,
-          expiresAt,
-        },
+      const now = new Date();
+      const windowStart = new Date(now.getTime() - 15 * 60 * 1000);
+      const recentCount = await prisma.passwordResetToken.count({
+        where: { profileId: profile.id, createdAt: { gt: windowStart } },
       });
+
+      if (recentCount < 3) {
+        const randomBytes = new Uint8Array(24);
+        crypto.getRandomValues(randomBytes);
+        const token = Array.from(randomBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        const expiresAt = new Date(now.getTime() + 60 * 60 * 1000);
+
+        await prisma.$transaction(async (tx) => {
+          await tx.passwordResetToken.updateMany({
+            where: { profileId: profile.id, usedAt: null },
+            data: { usedAt: now },
+          });
+          await tx.passwordResetToken.create({
+            data: {
+              profileId: profile.id,
+              token,
+              expiresAt,
+            },
+          });
+        });
+      }
     }
 
     return apiOk({

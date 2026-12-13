@@ -142,6 +142,10 @@ async function resolveAndReserveOrderLines(
   const resolvedItems: ResolvedOrderLine[] = [];
 
   for (const spec of items) {
+    if (!Number.isInteger(spec.quantity) || spec.quantity <= 0) {
+      throw new Error("Order quantity must be a positive integer");
+    }
+
     if (spec.productId) {
       const prod = await tx.product.findUnique({
         where: { id: spec.productId },
@@ -183,15 +187,51 @@ async function resolveAndReserveOrderLines(
         lineTotal,
       });
 
-      if (prod.inventory && available >= spec.quantity) {
-        const nextQty = available - spec.quantity;
-        await tx.inventory.update({
-          where: { productId: prod.id },
+      if (!spec.bypassStockCheck) {
+        const reserved = await tx.inventory.updateMany({
+          where: {
+            productId: prod.id,
+            isAvailable: true,
+            quantityAvailable: { gte: spec.quantity },
+          },
           data: {
-            quantityAvailable: nextQty,
-            isAvailable: nextQty > 0 ? prod.inventory.isAvailable : false,
+            quantityAvailable: { decrement: spec.quantity },
           },
         });
+        if (reserved.count === 0) {
+          throw new Error(
+            `Insufficient stock for ${prod.name}. Available: ${available} ${prod.unit}`
+          );
+        }
+        const remaining = await tx.inventory.findUnique({
+          where: { productId: prod.id },
+          select: { quantityAvailable: true },
+        });
+        if (remaining && remaining.quantityAvailable <= 0) {
+          await tx.inventory.update({
+            where: { productId: prod.id },
+            data: { isAvailable: false },
+          });
+        }
+      } else if (prod.inventory) {
+        const deduct = Math.min(available, spec.quantity);
+        if (deduct > 0) {
+          await tx.inventory.updateMany({
+            where: {
+              productId: prod.id,
+              quantityAvailable: { gte: deduct },
+            },
+            data: {
+              quantityAvailable: { decrement: deduct },
+            },
+          });
+          if (available - deduct <= 0) {
+            await tx.inventory.update({
+              where: { productId: prod.id },
+              data: { isAvailable: false },
+            });
+          }
+        }
       }
       continue;
     }
@@ -215,10 +255,7 @@ async function resolveAndReserveOrderLines(
   return resolvedItems;
 }
 
-/**
- * Creates a trade order with stock reservation, initial tracking milestone, Digital Khata debit, and notification.
- */
-export async function createOrderWorkflow(params: {
+export interface CreateOrderWorkflowParams {
   wholesalerId: string;
   shopkeeperId: string;
   actorProfileId: string;
@@ -228,7 +265,15 @@ export async function createOrderWorkflow(params: {
   deliveryAddress?: string | null;
   notes?: string | null;
   items: CreateOrderItemSpec[];
-}) {
+}
+
+/**
+ * Executes order creation, stock reservation, Khata debit, and notification inside an existing Prisma transaction.
+ */
+export async function createOrderWorkflowInTx(
+  tx: Prisma.TransactionClient,
+  params: CreateOrderWorkflowParams
+) {
   const {
     wholesalerId,
     shopkeeperId,
@@ -242,9 +287,9 @@ export async function createOrderWorkflow(params: {
   } = params;
 
   const [wholesaler, shopkeeper, connection] = await Promise.all([
-    prisma.business.findUnique({ where: { id: wholesalerId } }),
-    prisma.business.findUnique({ where: { id: shopkeeperId } }),
-    prisma.shopkeeperWholesalerConnection.findUnique({
+    tx.business.findUnique({ where: { id: wholesalerId } }),
+    tx.business.findUnique({ where: { id: shopkeeperId } }),
+    tx.shopkeeperWholesalerConnection.findUnique({
       where: {
         wholesalerId_shopkeeperId: { wholesalerId, shopkeeperId },
       },
@@ -263,76 +308,81 @@ export async function createOrderWorkflow(params: {
     );
   }
 
-  return prisma.$transaction(async (tx) => {
-    const resolvedItems = await resolveAndReserveOrderLines(tx, wholesalerId, items);
-    const totalAmount = roundCurrency(
-      resolvedItems.reduce((acc, item) => acc + item.lineTotal, 0)
-    );
-    const resolvedAddress =
-      deliveryAddress ||
-      `${shopkeeper.address}, ${shopkeeper.city}, ${shopkeeper.state} - ${shopkeeper.pincode}`;
+  const resolvedItems = await resolveAndReserveOrderLines(tx, wholesalerId, items);
+  const totalAmount = roundCurrency(
+    resolvedItems.reduce((acc, item) => acc + item.lineTotal, 0)
+  );
+  const resolvedAddress =
+    deliveryAddress ||
+    `${shopkeeper.address}, ${shopkeeper.city}, ${shopkeeper.state} - ${shopkeeper.pincode}`;
 
-    const trackingNumber = generateCode("TRK");
-    const orderNumber = generateCode("ORD");
+  const trackingNumber = generateCode("TRK");
+  const orderNumber = generateCode("ORD");
 
-    const created = await tx.order.create({
-      data: {
-        orderNumber,
-        wholesalerId,
-        shopkeeperId,
-        salesRepId: salesRepId ?? null,
-        source,
-        status: "PENDING",
-        subtotal: totalAmount,
-        discountTotal: 0,
-        totalAmount,
-        paymentMethod,
-        paymentStatus: "UNPAID",
-        notes: notes ?? null,
-        deliveryAddress: resolvedAddress,
-        trackingNumber,
-        items: { create: resolvedItems },
-        trackingEvents: {
-          create: {
-            status: "PENDING",
-            title: "Order Placed",
-            description:
-              source === "SALES_REP"
-                ? "Order logged by sales representative during store visit."
-                : "Order placed digitally and awaiting wholesaler confirmation.",
-            location: `${shopkeeper.city}, ${shopkeeper.state}`,
-          },
-        },
-      },
-      include: ORDER_SELECT_FULL,
-    });
-
-    await debitKhataForOrder(tx, {
+  const created = await tx.order.create({
+    data: {
+      orderNumber,
       wholesalerId,
       shopkeeperId,
-      orderId: created.id,
-      orderNumber,
-      sourceLabel: source,
+      salesRepId: salesRepId ?? null,
+      source,
+      status: "PENDING",
+      subtotal: totalAmount,
+      discountTotal: 0,
       totalAmount,
       paymentMethod,
-      actorProfileId,
-    });
-
-    await createNotification(
-      {
-        recipientProfileId: wholesaler.ownerProfileId,
-        type: "ORDER_NEW",
-        title: `New Order ${orderNumber}`,
-        message: `${shopkeeper.businessName} placed a ${source.toLowerCase()} order of INR ${totalAmount.toFixed(2)}.`,
-        linkUrl: "/wholesaler/orders",
-        relatedEntityType: "Order",
-        relatedEntityId: created.id,
+      paymentStatus: "UNPAID",
+      notes: notes ?? null,
+      deliveryAddress: resolvedAddress,
+      trackingNumber,
+      items: { create: resolvedItems },
+      trackingEvents: {
+        create: {
+          status: "PENDING",
+          title: "Order Placed",
+          description:
+            source === "SALES_REP"
+              ? "Order logged by sales representative during store visit."
+              : "Order placed digitally and awaiting wholesaler confirmation.",
+          location: `${shopkeeper.city}, ${shopkeeper.state}`,
+        },
       },
-      tx
-    );
-
-    return created;
+    },
+    include: ORDER_SELECT_FULL,
   });
+
+  await debitKhataForOrder(tx, {
+    wholesalerId,
+    shopkeeperId,
+    orderId: created.id,
+    orderNumber,
+    sourceLabel: source,
+    totalAmount,
+    paymentMethod,
+    actorProfileId,
+  });
+
+  await createNotification(
+    {
+      recipientProfileId: wholesaler.ownerProfileId,
+      type: "ORDER_NEW",
+      title: `New Order ${orderNumber}`,
+      message: `${shopkeeper.businessName} placed a ${source.toLowerCase()} order of INR ${totalAmount.toFixed(2)}.`,
+      linkUrl: "/wholesaler/orders",
+      relatedEntityType: "Order",
+      relatedEntityId: created.id,
+    },
+    tx
+  );
+
+  return created;
+}
+
+/**
+ * Creates a trade order with stock reservation, initial tracking milestone, Digital Khata debit, and notification.
+ */
+export async function createOrderWorkflow(params: CreateOrderWorkflowParams) {
+  return prisma.$transaction((tx) => createOrderWorkflowInTx(tx, params));
 }
 
 function buildOrderPatchPayload(
@@ -400,6 +450,7 @@ function buildOrderPatchPayload(
 export async function transitionOrderStatus(params: {
   orderId: string;
   nextStatus?: OrderStatus;
+  expectedCurrentStatuses?: OrderStatus[];
   paymentStatus?: "UNPAID" | "PARTIAL" | "PAID";
   rejectionReason?: string;
   trackingNumber?: string;
@@ -411,7 +462,7 @@ export async function transitionOrderStatus(params: {
   location?: string;
   actorProfileId: string;
 }) {
-  const { orderId, nextStatus, actorProfileId } = params;
+  const { orderId, nextStatus, expectedCurrentStatuses, actorProfileId } = params;
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.order.findUnique({
@@ -421,6 +472,13 @@ export async function transitionOrderStatus(params: {
 
     if (!existing) {
       throw new Error("Order not found");
+    }
+
+    if (
+      expectedCurrentStatuses &&
+      !expectedCurrentStatuses.includes(existing.status)
+    ) {
+      throw new Error(`Order status is ${existing.status}; action is no longer allowed`);
     }
 
     if (nextStatus && nextStatus !== existing.status) {
@@ -440,7 +498,13 @@ export async function transitionOrderStatus(params: {
       now
     );
 
-    await tx.order.update({ where: { id: orderId }, data: updateData });
+    const updatedOrder = await tx.order.updateMany({
+      where: { id: orderId, status: existing.status },
+      data: updateData,
+    });
+    if (updatedOrder.count === 0) {
+      throw new Error("Order state changed concurrently; please refresh and retry");
+    }
 
     if (nextStatus && nextStatus !== existing.status) {
       const meta = MILESTONE_META[nextStatus];

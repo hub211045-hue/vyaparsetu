@@ -51,6 +51,16 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    if (d.categoryId !== undefined) {
+      const cat = await prisma.productCategory.findUnique({
+        where: { id: d.categoryId },
+        select: { id: true },
+      });
+      if (!cat) {
+        return NextResponse.json({ error: "Selected category not found" }, { status: 400 });
+      }
+    }
+
     const product = await prisma.$transaction(async (tx) => {
       if (
         d.quantityAvailable !== undefined ||

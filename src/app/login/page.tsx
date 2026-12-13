@@ -44,7 +44,14 @@ function LoginFormInner() {
       });
       pushToast(`Welcome back, ${data.user.fullName}!`, "success");
       const nextUrl = searchParams.get("next");
-      router.push(nextUrl && nextUrl.startsWith("/") ? nextUrl : data.redirectTo);
+      const safeNext =
+        nextUrl &&
+        nextUrl.startsWith("/") &&
+        !nextUrl.startsWith("//") &&
+        !nextUrl.startsWith("/\\")
+          ? nextUrl
+          : data.redirectTo;
+      router.push(safeNext);
       router.refresh();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Sign in failed";

@@ -29,12 +29,36 @@ export async function PATCH(
       return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
 
+    const nextStatus = parsed.data.status;
+    if (nextStatus === "PENDING") {
+      return NextResponse.json(
+        { error: "Cannot revert a connection back to pending" },
+        { status: 400 }
+      );
+    }
+    if (
+      nextStatus === "ACCEPTED" &&
+      existing.initiatedBy === "WHOLESALER" &&
+      (existing.status === "PENDING" || existing.status === "REJECTED")
+    ) {
+      return NextResponse.json(
+        { error: "Shopkeeper must accept this wholesaler invitation" },
+        { status: 403 }
+      );
+    }
+    if (nextStatus === "REJECTED" && existing.status !== "PENDING") {
+      return NextResponse.json(
+        { error: "Only pending requests can be rejected" },
+        { status: 400 }
+      );
+    }
+
     const connection = await prisma.shopkeeperWholesalerConnection.update({
       where: { id },
       data: {
-        status: parsed.data.status,
+        status: nextStatus,
         notes: parsed.data.notes ?? existing.notes,
-        acceptedAt: parsed.data.status === "ACCEPTED" ? new Date() : existing.acceptedAt,
+        acceptedAt: nextStatus === "ACCEPTED" ? new Date() : existing.acceptedAt,
       },
       include: { shopkeeper: true },
     });

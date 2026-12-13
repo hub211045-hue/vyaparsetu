@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { prisma, withRls } from "@/lib/db";
 import { createBulkNotifications } from "@/lib/notifications";
 import { serializeDecimals } from "@/lib/utils";
 import { offerCreateSchema, parseBody } from "@/lib/validators";
@@ -9,27 +9,36 @@ export async function GET() {
   const auth = await requireApiSession(["WHOLESALER"]);
   if (!auth.ok) return auth.response;
 
-  const offers = await prisma.productOffer.findMany({
-    where: { wholesalerId: auth.ctx.business!.id },
-    include: {
-      product: {
-        select: {
-          id: true,
-          name: true,
-          brand: true,
-          unit: true,
-          imageUrl: true,
-          sellingPrice: true,
-        },
-      },
-      recipients: {
-        include: {
-          shopkeeper: { select: { id: true, businessName: true, city: true } },
-        },
-      },
+  const business = auth.ctx.business!;
+  const offers = await withRls(
+    {
+      profileId: auth.ctx.profile.id,
+      businessId: business.id,
+      role: "WHOLESALER",
     },
-    orderBy: { createdAt: "desc" },
-  });
+    (tx) =>
+      tx.productOffer.findMany({
+        where: { wholesalerId: business.id },
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              brand: true,
+              unit: true,
+              imageUrl: true,
+              sellingPrice: true,
+            },
+          },
+          recipients: {
+            include: {
+              shopkeeper: { select: { id: true, businessName: true, city: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+  );
 
   return NextResponse.json(serializeDecimals({ offers }));
 }

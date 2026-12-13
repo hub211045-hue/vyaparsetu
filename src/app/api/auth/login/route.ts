@@ -7,15 +7,30 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { recordLoginSession } from "@/lib/services/session.service";
 import { loginSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
+  const ipLimited = checkRateLimit(req, {
+    key: "auth-login-ip",
+    limit: 25,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!ipLimited.allowed) return ipLimited.response;
+
   try {
     const parsed = await parseJsonBody(req, loginSchema);
     if (!parsed.ok) return parsed.response;
 
     const { email, password } = parsed.data;
+    const accountLimited = checkRateLimit(req, {
+      key: "auth-login-account",
+      identifier: email,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!accountLimited.allowed) return accountLimited.response;
     const profile = await prisma.profile.findUnique({
       where: { email },
       include: { business: true },

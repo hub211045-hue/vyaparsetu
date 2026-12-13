@@ -50,6 +50,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
 
+    if (parsed.data.reportedBusinessId) {
+      const target = await prisma.business.findUnique({
+        where: { id: parsed.data.reportedBusinessId },
+        select: { id: true },
+      });
+      if (!target) {
+        return NextResponse.json({ error: "Reported business not found" }, { status: 404 });
+      }
+    }
+
     const complaint = await prisma.complaint.create({
       data: {
         reporterProfileId: auth.ctx.profile.id,

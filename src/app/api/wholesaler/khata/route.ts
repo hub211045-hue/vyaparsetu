@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { prisma, withRls } from "@/lib/db";
 import { createNotification } from "@/lib/notifications";
 import { serializeDecimals } from "@/lib/utils";
 import { khataTransactionSchema, parseBody } from "@/lib/validators";
@@ -9,19 +9,28 @@ export async function GET() {
   const auth = await requireApiSession(["WHOLESALER"]);
   if (!auth.ok) return auth.response;
 
-  const accounts = await prisma.khataAccount.findMany({
-    where: { wholesalerId: auth.ctx.business!.id },
-    include: {
-      shopkeeper: {
-        select: { id: true, businessName: true, city: true, phone: true },
-      },
-      transactions: {
-        orderBy: { createdAt: "desc" },
-        take: 25,
-      },
+  const business = auth.ctx.business!;
+  const accounts = await withRls(
+    {
+      profileId: auth.ctx.profile.id,
+      businessId: business.id,
+      role: "WHOLESALER",
     },
-    orderBy: { outstandingBalance: "desc" },
-  });
+    (tx) =>
+      tx.khataAccount.findMany({
+        where: { wholesalerId: business.id },
+        include: {
+          shopkeeper: {
+            select: { id: true, businessName: true, city: true, phone: true },
+          },
+          transactions: {
+            orderBy: { createdAt: "desc" },
+            take: 25,
+          },
+        },
+        orderBy: { outstandingBalance: "desc" },
+      })
+  );
 
   const summary = accounts.reduce(
     (acc, a) => {
@@ -49,14 +58,53 @@ export async function POST(req: NextRequest) {
     }
 
     const d = parsed.data;
-    const shopkeeper = await prisma.business.findFirst({
-      where: { id: d.shopkeeperId, type: "SHOPKEEPER" },
-    });
+    const [shopkeeper, conn, existingLedger] = await Promise.all([
+      prisma.business.findFirst({
+        where: { id: d.shopkeeperId, type: "SHOPKEEPER" },
+      }),
+      prisma.shopkeeperWholesalerConnection.findUnique({
+        where: {
+          wholesalerId_shopkeeperId: {
+            wholesalerId: business.id,
+            shopkeeperId: d.shopkeeperId,
+          },
+        },
+      }),
+      prisma.khataAccount.findUnique({
+        where: {
+          wholesalerId_shopkeeperId: {
+            wholesalerId: business.id,
+            shopkeeperId: d.shopkeeperId,
+          },
+        },
+        select: { id: true },
+      }),
+    ]);
+
     if (!shopkeeper) {
       return NextResponse.json({ error: "Shopkeeper not found" }, { status: 404 });
     }
+    if ((!conn || conn.status !== "ACCEPTED") && !existingLedger) {
+      return NextResponse.json(
+        { error: "Shopkeeper must be connected before logging Khata entries" },
+        { status: 403 }
+      );
+    }
 
     const result = await prisma.$transaction(async (tx) => {
+      if (d.orderId) {
+        const ord = await tx.order.findFirst({
+          where: {
+            id: d.orderId,
+            wholesalerId: business.id,
+            shopkeeperId: d.shopkeeperId,
+          },
+        });
+        if (!ord) {
+          throw new Error("Referenced order not found for this shopkeeper");
+        }
+      }
+
       const existingAcc = await tx.khataAccount.upsert({
         where: {
           wholesalerId_shopkeeperId: {
@@ -84,33 +132,30 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      let totalBilled = Number(existingAcc.totalBilled);
-      let totalPaid = Number(existingAcc.totalPaid);
-      let outstandingBalance = Number(existingAcc.outstandingBalance);
-
-      if (d.type === "DEBIT") {
-        totalBilled += d.amount;
-        outstandingBalance += d.amount;
-      } else if (d.type === "CREDIT") {
-        totalPaid += d.amount;
-        outstandingBalance -= d.amount;
-      } else {
-        outstandingBalance -= d.amount;
-      }
-
       const account = await tx.khataAccount.update({
         where: { id: existingAcc.id },
-        data: {
-          totalBilled,
-          totalPaid,
-          outstandingBalance,
-          lastTransactionAt: new Date(),
-        },
+        data:
+          d.type === "DEBIT"
+            ? {
+                totalBilled: { increment: d.amount },
+                outstandingBalance: { increment: d.amount },
+                lastTransactionAt: new Date(),
+              }
+            : d.type === "CREDIT"
+              ? {
+                  totalPaid: { increment: d.amount },
+                  outstandingBalance: { decrement: d.amount },
+                  lastTransactionAt: new Date(),
+                }
+              : {
+                  outstandingBalance: { decrement: d.amount },
+                  lastTransactionAt: new Date(),
+                },
       });
 
       if (d.orderId && d.type === "CREDIT") {
         const ord = await tx.order.findUnique({ where: { id: d.orderId } });
-        if (ord && ord.wholesalerId === business.id) {
+        if (ord && ord.wholesalerId === business.id && ord.shopkeeperId === d.shopkeeperId) {
           await tx.order.update({
             where: { id: ord.id },
             data: {

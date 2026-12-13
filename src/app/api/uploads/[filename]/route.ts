@@ -7,7 +7,6 @@ const EXT_MIME: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".gif": "image/gif",
-  ".svg": "image/svg+xml",
 };
 
 export async function GET(
@@ -38,7 +37,9 @@ export async function GET(
     return new NextResponse(new Uint8Array(asset.data), {
       status: 200,
       headers: {
-        "Content-Type": asset.mimeType || contentType,
+        "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     });

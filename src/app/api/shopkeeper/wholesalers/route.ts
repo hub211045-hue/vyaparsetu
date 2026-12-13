@@ -132,13 +132,34 @@ export async function PATCH(req: NextRequest) {
     if (!conn) {
       return NextResponse.json({ error: "Connection not found" }, { status: 404 });
     }
+    if (conn.initiatedBy !== "WHOLESALER" || conn.status !== "PENDING") {
+      return NextResponse.json(
+        { error: "Only pending wholesaler-initiated invites can be accepted or rejected" },
+        { status: 403 }
+      );
+    }
 
-    const connection = await prisma.shopkeeperWholesalerConnection.update({
-      where: { id: conn.id },
+    const updatedCount = await prisma.shopkeeperWholesalerConnection.updateMany({
+      where: {
+        id: conn.id,
+        shopkeeperId: business.id,
+        initiatedBy: "WHOLESALER",
+        status: "PENDING",
+      },
       data: {
         status: parsed.data.status,
         acceptedAt: parsed.data.status === "ACCEPTED" ? new Date() : null,
       },
+    });
+    if (updatedCount.count === 0) {
+      return NextResponse.json(
+        { error: "Invitation status has already changed" },
+        { status: 409 }
+      );
+    }
+
+    const connection = await prisma.shopkeeperWholesalerConnection.findUnique({
+      where: { id: conn.id },
     });
 
     await createNotification({

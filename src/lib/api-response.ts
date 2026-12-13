@@ -81,7 +81,8 @@ export function handleApiError(
   fallbackMessage = "Unable to complete request"
 ): NextResponse {
   console.error(`${context}:`, error);
-  const message =
-    error instanceof Error && error.message ? error.message : fallbackMessage;
-  return apiError(message, 500);
+  if (process.env.NODE_ENV !== "production" && error instanceof Error && error.message) {
+    return apiError(error.message, 500);
+  }
+  return apiError(fallbackMessage, 500);
 }

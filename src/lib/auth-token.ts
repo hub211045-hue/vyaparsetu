@@ -6,8 +6,11 @@ import type { UserRole } from "@prisma/client";
 export const SESSION_COOKIE = "vs_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 
+const JWT_ISSUER = "vyaparsetu";
+const JWT_AUDIENCE = "vyaparsetu-web";
+
 const PBKDF2_PREFIX = "pbkdf2";
-const PBKDF2_ITERATIONS = 25000;
+const PBKDF2_ITERATIONS = 120000;
 
 export interface SessionPayload {
   sid: string;
@@ -132,6 +135,8 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
     businessType: payload.businessType,
   })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience(JWT_AUDIENCE)
     .setSubject(payload.sub)
     .setJti(payload.sid)
     .setIssuedAt()
@@ -141,7 +146,11 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
 
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getSecretKey());
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
     const sid = String(payload.sid || payload.jti || "");
     if (!payload.sub || !sid || typeof payload.role !== "string") return null;
 
@@ -173,9 +182,7 @@ export function attachSessionCookie(response: NextResponse, token: string): void
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure:
-      process.env.NODE_ENV === "production" &&
-      Boolean(process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")),
+    secure: process.env.NODE_ENV === "production",
     maxAge: SESSION_MAX_AGE,
   });
 }
@@ -185,6 +192,7 @@ export function clearSessionCookieOnResponse(response: NextResponse): void {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
+    secure: process.env.NODE_ENV === "production",
     maxAge: 0,
   });
 }

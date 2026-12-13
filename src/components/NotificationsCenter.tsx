@@ -110,7 +110,9 @@ export function NotificationsCenter() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {n.linkUrl && (
+                {n.linkUrl &&
+                  n.linkUrl.startsWith("/") &&
+                  !n.linkUrl.startsWith("//") && (
                   <Link
                     href={n.linkUrl}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
