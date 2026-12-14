@@ -13,6 +13,7 @@ import {
 import { prisma } from "@/lib/db";
 import { createBulkNotifications, createNotification } from "@/lib/notifications";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { resolveCoordinatesFromLocation } from "@/lib/services/location.service";
 import { recordLoginSession } from "@/lib/services/session.service";
 import { slugify } from "@/lib/utils";
 import { registerSchema } from "@/lib/validators";
@@ -70,6 +71,15 @@ export async function POST(req: NextRequest) {
     const slugSuffix = Array.from(slugBytes, (b) => b.toString(16).padStart(2, "0")).join("");
     const uniqueSlug = `${baseSlug}-${slugSuffix}`;
     const clientMeta = getRequestClientMeta(req);
+    const hasClientCoords =
+      typeof data.latitude === "number" && typeof data.longitude === "number";
+    const resolvedCoords = hasClientCoords
+      ? { latitude: data.latitude!, longitude: data.longitude! }
+      : await resolveCoordinatesFromLocation({
+          pincode: data.pincode,
+          city: data.city,
+          state: data.state,
+        });
 
     const result = await prisma.$transaction(async (tx) => {
       const profile = await tx.profile.create({
@@ -96,9 +106,16 @@ export async function POST(req: NextRequest) {
           licenseNumber: data.licenseNumber ?? null,
           description: data.description ?? null,
           address: data.address,
+          locality: data.locality ?? null,
           city: data.city,
           state: data.state,
           pincode: data.pincode,
+          latitude: resolvedCoords?.latitude ?? null,
+          longitude: resolvedCoords?.longitude ?? null,
+          deliveryRadiusKm:
+            data.role === "WHOLESALER" ? (data.deliveryRadiusKm ?? null) : null,
+          serviceablePincodes:
+            data.role === "WHOLESALER" ? (data.serviceablePincodes ?? []) : [],
           phone: data.phone,
           email: resolvedEmail,
           verificationStatus: "PENDING",

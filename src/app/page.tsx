@@ -44,8 +44,12 @@ async function LiveShowcaseContent() {
           wholesaler: {
             select: {
               businessName: true,
+              locality: true,
               city: true,
               state: true,
+              pincode: true,
+              deliveryRadiusKm: true,
+              serviceablePincodes: true,
               verificationStatus: true,
             },
           },
@@ -107,8 +111,12 @@ async function LiveShowcaseContent() {
       ),
       stockQty: p.inventory?.quantityAvailable ?? 0,
       wholesalerName: p.wholesaler.businessName,
+      wholesalerLocality: p.wholesaler.locality,
       wholesalerCity: p.wholesaler.city,
       wholesalerState: p.wholesaler.state,
+      wholesalerPincode: p.wholesaler.pincode,
+      wholesalerDeliveryRadiusKm: p.wholesaler.deliveryRadiusKm,
+      wholesalerServiceablePincodes: p.wholesaler.serviceablePincodes,
       wholesalerVerified: p.wholesaler.verificationStatus === "VERIFIED",
     };
   });

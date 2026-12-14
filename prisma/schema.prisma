@@ -182,20 +182,25 @@ model Business {
   gstNumber          String?            @map("gst_number")
   licenseNumber      String?            @map("license_number")
   description        String?
-  address            String
-  city               String
-  state              String
-  pincode            String
-  phone              String
-  email              String?
-  logoUrl            String?            @map("logo_url")
-  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
-  verifiedAt         DateTime?          @map("verified_at")
-  verifiedBy         String?            @map("verified_by")
-  isActive           Boolean            @default(true) @map("is_active")
-  minimumOrderValue  Decimal            @default(0) @map("minimum_order_value") @db.Decimal(12, 2)
-  createdAt          DateTime           @default(now()) @map("created_at")
-  updatedAt          DateTime           @updatedAt @map("updated_at")
+  address             String
+  locality            String?
+  city                String
+  state               String
+  pincode             String
+  latitude            Float?
+  longitude           Float?
+  deliveryRadiusKm    Int?               @map("delivery_radius_km")
+  serviceablePincodes String[]           @default([]) @map("serviceable_pincodes")
+  phone               String
+  email               String?
+  logoUrl             String?            @map("logo_url")
+  verificationStatus  VerificationStatus @default(PENDING) @map("verification_status")
+  verifiedAt          DateTime?          @map("verified_at")
+  verifiedBy          String?            @map("verified_by")
+  isActive            Boolean            @default(true) @map("is_active")
+  minimumOrderValue   Decimal            @default(0) @map("minimum_order_value") @db.Decimal(12, 2)
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
 
   ownerProfile Profile @relation(fields: [ownerProfileId], references: [id], onDelete: Cascade)
 
@@ -222,6 +227,7 @@ model Business {
   @@index([type])
   @@index([verificationStatus])
   @@index([city, state])
+  @@index([pincode])
   @@map("businesses")
 }
 

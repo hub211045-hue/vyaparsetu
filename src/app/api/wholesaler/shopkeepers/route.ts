@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { evaluateDeliveryServiceability } from "@/lib/location-utils";
 import { createNotification } from "@/lib/notifications";
 import { serializeDecimals } from "@/lib/utils";
 import { connectionRequestSchema, parseBody } from "@/lib/validators";
@@ -47,8 +48,13 @@ export async function GET() {
       select: {
         id: true,
         businessName: true,
+        address: true,
+        locality: true,
         city: true,
         state: true,
+        pincode: true,
+        latitude: true,
+        longitude: true,
         verificationStatus: true,
         phone: true,
       },
@@ -69,12 +75,41 @@ export async function GET() {
     ...c,
     stats: statsMap.get(c.shopkeeperId) ?? { orderCount: 0, totalValue: 0 },
     khata: khataMap.get(c.shopkeeperId) ?? null,
+    serviceability: evaluateDeliveryServiceability(business, c.shopkeeper),
   }));
 
-  const discoverableShopkeepers = allShopkeepers.filter((s) => !connectedIds.has(s.id));
+  const discoverableShopkeepers = allShopkeepers
+    .filter((s) => !connectedIds.has(s.id))
+    .map((s) => ({
+      ...s,
+      serviceability: evaluateDeliveryServiceability(business, s),
+    }))
+    .sort((a, b) => {
+      if (a.serviceability.matchTier !== b.serviceability.matchTier) {
+        return a.serviceability.matchTier - b.serviceability.matchTier;
+      }
+      const distA = a.serviceability.distanceKm ?? Number.MAX_SAFE_INTEGER;
+      const distB = b.serviceability.distanceKm ?? Number.MAX_SAFE_INTEGER;
+      if (distA !== distB) return distA - distB;
+      return a.businessName.localeCompare(b.businessName);
+    });
 
   return NextResponse.json(
-    serializeDecimals({ connections: enriched, discoverableShopkeepers })
+    serializeDecimals({
+      wholesalerLocation: {
+        address: business.address,
+        locality: business.locality,
+        city: business.city,
+        state: business.state,
+        pincode: business.pincode,
+        latitude: business.latitude,
+        longitude: business.longitude,
+        deliveryRadiusKm: business.deliveryRadiusKm,
+        serviceablePincodes: business.serviceablePincodes,
+      },
+      connections: enriched,
+      discoverableShopkeepers,
+    })
   );
 }
 

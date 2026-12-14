@@ -10,7 +10,14 @@ import {
   Building2,
   PackageCheck,
   Lock,
+  MapPin,
+  Loader2,
 } from "lucide-react";
+import {
+  evaluateDeliveryServiceability,
+  INDIAN_PINCODE_REGEX,
+  sanitizePincodeInput,
+} from "@/lib/location-utils";
 import { PerspectiveCard } from "@/components/motion/PerspectiveCard";
 import { ScrollReveal } from "@/components/motion/ScrollReveal";
 import {
@@ -49,23 +56,129 @@ export function PublicShowcase({
   products?: ShowcaseProductItem[];
 }) {
   const [query, setQuery] = useState("");
+  const [cityFilter, setCityFilter] = useState("ALL");
+  const [pincodeQuery, setPincodeQuery] = useState("");
+  const [pinResolved, setPinResolved] = useState<{
+    pincode: string;
+    city: string;
+    state: string;
+    latitude: number | null;
+    longitude: number | null;
+  } | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
   const [activeGroup, setActiveGroup] = useState<string>("ALL");
   const [selectedProduct, setSelectedProduct] =
     useState<ShowcaseProductItem | null>(null);
 
+  const activePinResolved = useMemo(() => {
+    if (!INDIAN_PINCODE_REGEX.test(pincodeQuery)) return null;
+    if (pinResolved && pinResolved.pincode === pincodeQuery) return pinResolved;
+    return {
+      pincode: pincodeQuery,
+      city: "",
+      state: "",
+      latitude: null,
+      longitude: null,
+    };
+  }, [pincodeQuery, pinResolved]);
+
+  function handlePincodeChange(raw: string) {
+    const clean = sanitizePincodeInput(raw);
+    setPincodeQuery(clean);
+    if (!INDIAN_PINCODE_REGEX.test(clean)) {
+      setPinResolved(null);
+      setPinLoading(false);
+      return;
+    }
+    setPinLoading(true);
+    fetch(`/api/location/pincode?code=${encodeURIComponent(clean)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.location) {
+          setPinResolved({
+            pincode: d.location.pincode,
+            city: d.location.city,
+            state: d.location.state,
+            latitude: d.location.latitude ?? null,
+            longitude: d.location.longitude ?? null,
+          });
+        }
+      })
+      .catch(() => {
+        // Fallback keeps raw 6-digit pincode active
+      })
+      .finally(() => {
+        setPinLoading(false);
+      });
+  }
+
+  const availableCities = useMemo(() => {
+    const cities = new Set<string>();
+    products.forEach((p) => p.wholesalerCity && cities.add(p.wholesalerCity));
+    return Array.from(cities).sort();
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products.filter((p) => {
+    const list = products.filter((p) => {
       if (activeGroup !== "ALL" && p.catalogGroup !== activeGroup) return false;
+      if (
+        cityFilter !== "ALL" &&
+        (p.wholesalerCity ?? "").toLowerCase() !== cityFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (activePinResolved) {
+        const serv = evaluateDeliveryServiceability(
+          {
+            pincode: p.wholesalerPincode,
+            city: p.wholesalerCity,
+            state: p.wholesalerState,
+            deliveryRadiusKm: p.wholesalerDeliveryRadiusKm,
+            serviceablePincodes: p.wholesalerServiceablePincodes,
+          },
+          activePinResolved
+        );
+        if (!serv.serviceable) return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
         (p.categoryName ?? "").toLowerCase().includes(q) ||
-        (p.wholesalerName ?? "").toLowerCase().includes(q)
+        (p.wholesalerName ?? "").toLowerCase().includes(q) ||
+        (p.wholesalerCity ?? "").toLowerCase().includes(q) ||
+        (p.wholesalerPincode ?? "").includes(q)
       );
     });
-  }, [products, activeGroup, query]);
+
+    if (activePinResolved) {
+      return [...list].sort((a, b) => {
+        const sa = evaluateDeliveryServiceability(
+          {
+            pincode: a.wholesalerPincode,
+            city: a.wholesalerCity,
+            state: a.wholesalerState,
+            deliveryRadiusKm: a.wholesalerDeliveryRadiusKm,
+            serviceablePincodes: a.wholesalerServiceablePincodes,
+          },
+          activePinResolved
+        );
+        const sb = evaluateDeliveryServiceability(
+          {
+            pincode: b.wholesalerPincode,
+            city: b.wholesalerCity,
+            state: b.wholesalerState,
+            deliveryRadiusKm: b.wholesalerDeliveryRadiusKm,
+            serviceablePincodes: b.wholesalerServiceablePincodes,
+          },
+          activePinResolved
+        );
+        return sa.matchTier - sb.matchTier;
+      });
+    }
+    return list;
+  }, [products, activeGroup, query, cityFilter, activePinResolved]);
 
   const drawerAlternatives = useMemo(() => {
     if (!selectedProduct) return [];
@@ -99,17 +212,68 @@ export function PublicShowcase({
           </p>
         </div>
 
-        <div className="relative w-full md:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#86868b]" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search rice, oil, biscuits, tea, spices..."
-            className="w-full rounded-full border border-black/[0.1] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:ring-3 focus:ring-[#0071e3]/15 focus:outline-hidden shadow-2xs transition-all"
-          />
+        <div className="flex flex-col sm:flex-row gap-2.5 w-full md:w-auto">
+          <div className="relative w-full sm:w-44">
+            <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#0071e3]" />
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={pincodeQuery}
+              onChange={(e) => handlePincodeChange(e.target.value)}
+              placeholder="Check Pincode..."
+              className="w-full rounded-full border border-black/[0.1] bg-white pl-9 pr-8 py-2.5 text-xs font-mono text-[#1d1d1f] placeholder:text-[#86868b] placeholder:font-sans focus:border-[#0071e3] focus:ring-3 focus:ring-[#0071e3]/15 focus:outline-hidden shadow-2xs transition-all"
+            />
+            {pinLoading && (
+              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+            )}
+          </div>
+
+          <select
+            value={cityFilter}
+            onChange={(e) => setCityFilter(e.target.value)}
+            className="rounded-full border border-black/[0.1] bg-white px-4 py-2.5 text-xs font-semibold text-[#1d1d1f] focus:border-[#0071e3] focus:ring-3 focus:ring-[#0071e3]/15 focus:outline-hidden shadow-2xs"
+          >
+            <option value="ALL">All Cities</option>
+            {availableCities.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#86868b]" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search products or brands..."
+              className="w-full rounded-full border border-black/[0.1] bg-white pl-10 pr-4 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:ring-3 focus:ring-[#0071e3]/15 focus:outline-hidden shadow-2xs transition-all"
+            />
+          </div>
         </div>
       </div>
+
+      {activePinResolved && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+          <span className="flex items-center gap-1.5 font-medium">
+            <MapPin className="h-3.5 w-3.5 text-emerald-700" />
+            Showing SKUs serviceable for{" "}
+            <strong>
+              {activePinResolved.pincode}
+              {activePinResolved.city ? ` (${activePinResolved.city}, ${activePinResolved.state})` : ""}
+            </strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => handlePincodeChange("")}
+            className="font-semibold text-emerald-800 underline hover:text-emerald-950"
+          >
+            Clear Pincode
+          </button>
+        </div>
+      )}
 
       {/* macOS Segmented Category Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-2 no-scrollbar">
@@ -162,11 +326,13 @@ export function PublicShowcase({
       {/* Clean Studio Products Grid (Click opens macOS Floating Popover — No overlay label) */}
       {filteredProducts.length === 0 ? (
         <div className="rounded-2xl border border-black/[0.08] bg-white p-10 text-center text-sm text-[#6e6e73] shadow-2xs">
-          No wholesale products matched &ldquo;{query}&rdquo;.{" "}
+          No wholesale products matched{query ? ` "${query}"` : ""}{activePinResolved ? ` for pincode ${activePinResolved.pincode}` : ""}.{" "}
           <button
             type="button"
             onClick={() => {
               setQuery("");
+              setCityFilter("ALL");
+              setPincodeQuery("");
               setActiveGroup("ALL");
             }}
             className="font-semibold text-[#0071e3] underline ml-1 hover:text-[#005bb5]"
@@ -232,11 +398,13 @@ export function PublicShowcase({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-xs w-full">
+                    <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-xs w-full gap-2">
                       <span className="flex items-center gap-1.5 text-[#6e6e73] truncate">
                         <Building2 className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
                         <span className="truncate font-medium">
                           {p.wholesalerName}
+                          {p.wholesalerCity ? ` · ${p.wholesalerCity}` : ""}
+                          {p.wholesalerPincode ? ` (${p.wholesalerPincode})` : ""}
                         </span>
                       </span>
                       <ArrowRight className="h-3.5 w-3.5 text-[#86868b] group-hover:text-[#0071e3] group-hover:translate-x-0.5 transition-all shrink-0" />

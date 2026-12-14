@@ -14,6 +14,13 @@ import {
   verifySessionToken,
 } from "../src/lib/auth-token";
 import { checkRateLimit } from "../src/lib/rate-limit";
+import {
+  buildGoogleMapsPlaceUrl,
+  calculateDistanceKm,
+  evaluateDeliveryServiceability,
+  parseServiceablePincodes,
+  sanitizePincodeInput,
+} from "../src/lib/location-utils";
 import { sanitizeSafeRedirect } from "../src/lib/services/google-oauth.service";
 import { normalizePhoneNumber } from "../src/lib/services/messaging.service";
 import {
@@ -207,11 +214,34 @@ async function runSecurityRegressionSuite() {
     assert.equal(blocked.response.status, 429);
   }
 
-  // 8. Code generator sanity
+  // 8. Code generator & Location/Pincode helpers sanity
   const code = generateCode("ORD");
   assert.match(code, /^ORD-\d{6}-[A-Z0-9]{4}$/);
 
-  console.log("All VyaparSetu security & MFA regression checks passed.");
+  assert.equal(sanitizePincodeInput("452-007ab"), "452007");
+  const parsedPins = parseServiceablePincodes("452001, 452007; 123 452001");
+  assert.deepEqual(parsedPins.valid, ["452001", "452007"]);
+  assert.deepEqual(parsedPins.invalid, ["123"]);
+
+  const dist = calculateDistanceKm(
+    { latitude: 22.7091, longitude: 75.8673 },
+    { latitude: 22.7244, longitude: 75.8839 }
+  );
+  assert.ok(dist !== null && dist > 1 && dist < 5);
+
+  const servMatch = evaluateDeliveryServiceability(
+    { pincode: "452007", city: "Indore", serviceablePincodes: ["452001", "452010"], deliveryRadiusKm: 25 },
+    { pincode: "452001", city: "Indore" }
+  );
+  assert.equal(servMatch.serviceable, true);
+  const servMiss = evaluateDeliveryServiceability(
+    { pincode: "452007", city: "Indore", serviceablePincodes: ["452001"], deliveryRadiusKm: 25, latitude: 22.7091, longitude: 75.8673 },
+    { pincode: "411037", city: "Pune", latitude: 18.4875, longitude: 73.8697 }
+  );
+  assert.equal(servMiss.serviceable, false);
+  assert.ok(buildGoogleMapsPlaceUrl({ latitude: 22.7091, longitude: 75.8673 }).includes("22.709100"));
+
+  console.log("All VyaparSetu security, MFA & location regression checks passed.");
 }
 
 runSecurityRegressionSuite().catch((err) => {

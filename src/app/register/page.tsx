@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Building2, Store, ArrowRight, CheckCircle2 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
+import {
+  PincodeLocationPicker,
+  type LocationFormValues,
+} from "@/components/location/PincodeLocationPicker";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
 import { useToast } from "@/components/ToastProvider";
@@ -27,11 +31,22 @@ function RegisterFormInner() {
   const [businessName, setBusinessName] = useState("");
   const [gstNumber, setGstNumber] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [state, setState] = useState("");
-  const [pincode, setPincode] = useState("");
+  const [location, setLocation] = useState<LocationFormValues>({
+    address: "",
+    locality: "",
+    city: "",
+    state: "",
+    pincode: "",
+    latitude: null,
+    longitude: null,
+    deliveryRadiusKm: null,
+    serviceablePincodes: [],
+  });
   const [googleOnboarding, setGoogleOnboarding] = useState(false);
+
+  function patchLocation(patch: Partial<LocationFormValues>) {
+    setLocation((prev) => ({ ...prev, ...patch }));
+  }
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -73,10 +88,19 @@ function RegisterFormInner() {
           businessName,
           gstNumber,
           licenseNumber,
-          address,
-          city,
-          state,
-          pincode,
+          address: location.address,
+          locality: location.locality,
+          city: location.city,
+          state: location.state,
+          pincode: location.pincode,
+          latitude: location.latitude,
+          longitude: location.longitude,
+          ...(role === "WHOLESALER"
+            ? {
+                deliveryRadiusKm: location.deliveryRadiusKm ?? null,
+                serviceablePincodes: location.serviceablePincodes ?? [],
+              }
+            : {}),
         },
       });
       pushToast("Business registered! Redirecting to dashboard...", "success");
@@ -249,44 +273,13 @@ function RegisterFormInner() {
               />
             </FormField>
 
-            <FormField
-              label="Business Address / Market Yard *"
-              className="sm:col-span-2"
-            >
-              <input
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                required
-                className={INPUT_CLASS}
+            <div className="sm:col-span-2">
+              <PincodeLocationPicker
+                value={location}
+                onPatch={patchLocation}
+                showDeliveryConfig={role === "WHOLESALER"}
+                addressLabel="Business Address / Market Yard"
               />
-            </FormField>
-
-            <FormField label="City *">
-              <input
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                required
-                className={INPUT_CLASS}
-              />
-            </FormField>
-
-            <div className="grid grid-cols-2 gap-3">
-              <FormField label="State *">
-                <input
-                  value={state}
-                  onChange={(e) => setState(e.target.value)}
-                  required
-                  className={INPUT_CLASS}
-                />
-              </FormField>
-              <FormField label="Pincode *">
-                <input
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  required
-                  className={INPUT_CLASS}
-                />
-              </FormField>
             </div>
           </div>
 

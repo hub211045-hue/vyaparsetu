@@ -10,7 +10,12 @@ import {
   Phone,
   Calendar,
   XCircle,
+  ExternalLink,
 } from "lucide-react";
+import {
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsPlaceUrl,
+} from "@/lib/location-utils";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import { Modal, StatusBadge } from "./ui";
 
@@ -34,8 +39,26 @@ export interface TrackableOrder {
   estimatedDeliveryDate?: string | null;
   deliveryNote?: string | null;
   deliveryAddress?: string | null;
-  wholesaler?: { businessName: string; city?: string | null } | null;
-  shopkeeper?: { businessName: string; city?: string | null } | null;
+  wholesaler?: {
+    businessName: string;
+    address?: string | null;
+    locality?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  } | null;
+  shopkeeper?: {
+    businessName: string;
+    address?: string | null;
+    locality?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  } | null;
   trackingEvents?: TrackingEventItem[];
 }
 
@@ -158,6 +181,47 @@ export function OrderTrackingModal({
             )}
             {order.deliveryAddress && (
               <p className="text-slate-500 line-clamp-2">{order.deliveryAddress}</p>
+            )}
+            {(order.wholesaler || order.shopkeeper || order.deliveryAddress) && (
+              <a
+                href={
+                  order.wholesaler && (order.shopkeeper || order.deliveryAddress)
+                    ? buildGoogleMapsDirectionsUrl(
+                        {
+                          label: order.wholesaler.businessName,
+                          address: order.wholesaler.address,
+                          locality: order.wholesaler.locality,
+                          city: order.wholesaler.city,
+                          state: order.wholesaler.state,
+                          pincode: order.wholesaler.pincode,
+                          latitude: order.wholesaler.latitude,
+                          longitude: order.wholesaler.longitude,
+                        },
+                        {
+                          label: order.shopkeeper?.businessName,
+                          address: order.deliveryAddress || order.shopkeeper?.address,
+                          locality: order.shopkeeper?.locality,
+                          city: order.shopkeeper?.city,
+                          state: order.shopkeeper?.state,
+                          pincode: order.shopkeeper?.pincode,
+                          latitude: order.shopkeeper?.latitude,
+                          longitude: order.shopkeeper?.longitude,
+                        }
+                      )
+                    : buildGoogleMapsPlaceUrl({
+                        address: order.deliveryAddress,
+                        city: order.shopkeeper?.city || order.wholesaler?.city,
+                        pincode: order.shopkeeper?.pincode || order.wholesaler?.pincode,
+                      })
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 pt-1 font-semibold text-[#0071e3] hover:underline"
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                Open Route on Google Maps
+                <ExternalLink className="h-3 w-3" />
+              </a>
             )}
           </div>
         </div>

@@ -18,7 +18,16 @@ export async function GET() {
           mrp: true,
           isNewArrival: true,
           wholesaler: {
-            select: { id: true, businessName: true, city: true, state: true },
+            select: {
+              id: true,
+              businessName: true,
+              locality: true,
+              city: true,
+              state: true,
+              pincode: true,
+              deliveryRadiusKm: true,
+              serviceablePincodes: true,
+            },
           },
         },
       }),

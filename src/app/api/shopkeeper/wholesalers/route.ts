@@ -2,15 +2,64 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import {
+  evaluateDeliveryServiceability,
+  INDIAN_PINCODE_REGEX,
+  sanitizePincodeInput,
+} from "@/lib/location-utils";
 import { createNotification } from "@/lib/notifications";
+import { resolveCoordinatesFromLocation } from "@/lib/services/location.service";
 import { serializeDecimals } from "@/lib/utils";
 import { connectionRequestSchema, parseBody } from "@/lib/validators";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const auth = await requireApiSession(["SHOPKEEPER"]);
   if (!auth.ok) return auth.response;
 
   const business = auth.ctx.business!;
+  const queryPincode = sanitizePincodeInput(
+    req.nextUrl.searchParams.get("pincode") || ""
+  );
+  const queryCity = req.nextUrl.searchParams.get("city")?.trim() || null;
+  const latParam = req.nextUrl.searchParams.get("lat");
+  const lngParam = req.nextUrl.searchParams.get("lng");
+  const parsedLat = latParam !== null && latParam !== "" ? Number(latParam) : null;
+  const parsedLng = lngParam !== null && lngParam !== "" ? Number(lngParam) : null;
+
+  let targetLat =
+    parsedLat !== null && Number.isFinite(parsedLat) ? parsedLat : business.latitude;
+  let targetLng =
+    parsedLng !== null && Number.isFinite(parsedLng) ? parsedLng : business.longitude;
+
+  const activePin = INDIAN_PINCODE_REGEX.test(queryPincode)
+    ? queryPincode
+    : business.pincode;
+  const activeCity = queryCity || (activePin !== business.pincode ? null : business.city);
+
+  if (
+    activePin !== business.pincode &&
+    (parsedLat === null || parsedLng === null)
+  ) {
+    const coords = await resolveCoordinatesFromLocation({
+      pincode: activePin,
+      city: activeCity,
+    });
+    if (coords) {
+      targetLat = coords.latitude;
+      targetLng = coords.longitude;
+    }
+  }
+
+  const targetLocation = {
+    address: business.address,
+    locality: business.locality,
+    city: activeCity || business.city,
+    state: business.state,
+    pincode: activePin,
+    latitude: targetLat,
+    longitude: targetLng,
+  };
+
   const [connections, allWholesalers] = await Promise.all([
     prisma.shopkeeperWholesalerConnection.findMany({
       where: { shopkeeperId: business.id },
@@ -38,11 +87,42 @@ export async function GET() {
     }),
   ]);
 
+  const enrichedConnections = connections.map((c) => ({
+    ...c,
+    serviceability: evaluateDeliveryServiceability(c.wholesaler, targetLocation),
+  }));
+
   const connectedIds = new Set(connections.map((c) => c.wholesalerId));
-  const discoverableWholesalers = allWholesalers.filter((w) => !connectedIds.has(w.id));
+  const discoverableWholesalers = allWholesalers
+    .filter((w) => !connectedIds.has(w.id))
+    .map((w) => ({
+      ...w,
+      serviceability: evaluateDeliveryServiceability(w, targetLocation),
+    }))
+    .sort((a, b) => {
+      if (a.serviceability.matchTier !== b.serviceability.matchTier) {
+        return a.serviceability.matchTier - b.serviceability.matchTier;
+      }
+      const distA = a.serviceability.distanceKm ?? Number.MAX_SAFE_INTEGER;
+      const distB = b.serviceability.distanceKm ?? Number.MAX_SAFE_INTEGER;
+      if (distA !== distB) return distA - distB;
+      return a.businessName.localeCompare(b.businessName);
+    });
 
   return NextResponse.json(
-    serializeDecimals({ connections, discoverableWholesalers })
+    serializeDecimals({
+      shopkeeperLocation: {
+        address: business.address,
+        locality: business.locality,
+        city: business.city,
+        state: business.state,
+        pincode: business.pincode,
+        latitude: business.latitude,
+        longitude: business.longitude,
+      },
+      connections: enrichedConnections,
+      discoverableWholesalers,
+    })
   );
 }
 

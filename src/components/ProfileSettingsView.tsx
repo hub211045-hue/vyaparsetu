@@ -5,6 +5,10 @@ import { Save, LifeBuoy } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { formatDate } from "@/lib/utils";
 import { useToast } from "./ToastProvider";
+import {
+  PincodeLocationPicker,
+  type LocationFormValues,
+} from "./location/PincodeLocationPicker";
 import { ActiveSessionsCard } from "./settings/ActiveSessionsCard";
 import { TwoFactorSecurityCard } from "./settings/TwoFactorSecurityCard";
 import {
@@ -36,9 +40,14 @@ interface ProfileResponse {
     licenseNumber?: string | null;
     description?: string | null;
     address: string;
+    locality?: string | null;
     city: string;
     state: string;
     pincode: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    deliveryRadiusKm?: number | null;
+    serviceablePincodes?: string[];
     verificationStatus: string;
     minimumOrderValue: number;
   } | null;
@@ -67,11 +76,22 @@ export function ProfileSettingsView() {
   const [gstNumber, setGstNumber] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");
   const [description, setDescription] = useState("");
-  const [address, setAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [state, setState] = useState("");
-  const [pincode, setPincode] = useState("");
+  const [location, setLocation] = useState<LocationFormValues>({
+    address: "",
+    locality: "",
+    city: "",
+    state: "",
+    pincode: "",
+    latitude: null,
+    longitude: null,
+    deliveryRadiusKm: null,
+    serviceablePincodes: [],
+  });
   const [minimumOrderValue, setMinimumOrderValue] = useState("0");
+
+  function patchLocation(patch: Partial<LocationFormValues>) {
+    setLocation((prev) => ({ ...prev, ...patch }));
+  }
 
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState("GENERAL");
@@ -95,10 +115,17 @@ export function ProfileSettingsView() {
         setGstNumber(me.business.gstNumber || "");
         setLicenseNumber(me.business.licenseNumber || "");
         setDescription(me.business.description || "");
-        setAddress(me.business.address || "");
-        setCity(me.business.city || "");
-        setState(me.business.state || "");
-        setPincode(me.business.pincode || "");
+        setLocation({
+          address: me.business.address || "",
+          locality: me.business.locality || "",
+          city: me.business.city || "",
+          state: me.business.state || "",
+          pincode: me.business.pincode || "",
+          latitude: me.business.latitude ?? null,
+          longitude: me.business.longitude ?? null,
+          deliveryRadiusKm: me.business.deliveryRadiusKm ?? null,
+          serviceablePincodes: me.business.serviceablePincodes ?? [],
+        });
         setMinimumOrderValue(String(me.business.minimumOrderValue ?? 0));
       }
     } finally {
@@ -125,10 +152,19 @@ export function ProfileSettingsView() {
                 gstNumber,
                 licenseNumber,
                 description,
-                address,
-                city,
-                state,
-                pincode,
+                address: location.address,
+                locality: location.locality,
+                city: location.city,
+                state: location.state,
+                pincode: location.pincode,
+                latitude: location.latitude,
+                longitude: location.longitude,
+                ...(data.profile.role === "WHOLESALER"
+                  ? {
+                      deliveryRadiusKm: location.deliveryRadiusKm ?? null,
+                      serviceablePincodes: location.serviceablePincodes ?? [],
+                    }
+                  : {}),
                 minimumOrderValue: Number(minimumOrderValue) || 0,
               }
             : {}),
@@ -245,39 +281,13 @@ export function ProfileSettingsView() {
                     />
                   </FormField>
                 )}
-                <FormField label="Street Address / Market Yard" className="sm:col-span-2">
-                  <input
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    required
-                    className={INPUT_CLASS}
+                <div className="sm:col-span-2">
+                  <PincodeLocationPicker
+                    value={location}
+                    onPatch={patchLocation}
+                    showDeliveryConfig={data.profile.role === "WHOLESALER"}
+                    addressLabel="Street Address / Market Yard"
                   />
-                </FormField>
-                <FormField label="City">
-                  <input
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
-                    className={INPUT_CLASS}
-                  />
-                </FormField>
-                <div className="grid grid-cols-2 gap-3">
-                  <FormField label="State">
-                    <input
-                      value={state}
-                      onChange={(e) => setState(e.target.value)}
-                      required
-                      className={INPUT_CLASS}
-                    />
-                  </FormField>
-                  <FormField label="Pincode">
-                    <input
-                      value={pincode}
-                      onChange={(e) => setPincode(e.target.value)}
-                      required
-                      className={INPUT_CLASS}
-                    />
-                  </FormField>
                 </div>
                 <FormField label="About Your Business" className="sm:col-span-2">
                   <textarea

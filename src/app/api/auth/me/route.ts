@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiError, apiOk, parseJsonBody } from "@/lib/api-response";
 import { requireApiSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { resolveCoordinatesFromLocation } from "@/lib/services/location.service";
 import { profileUpdateSchema } from "@/lib/validators";
 
 export async function GET() {
@@ -41,6 +42,36 @@ export async function PATCH(req: NextRequest) {
 
     const d = parsed.data;
     const phoneChanged = Boolean(d.phone && d.phone !== auth.ctx.profile.phone);
+
+    let nextCoords: { latitude: number | null; longitude: number | null } | null = null;
+    if (auth.ctx.business) {
+      const hasExplicitCoords =
+        d.latitude !== undefined || d.longitude !== undefined;
+      if (hasExplicitCoords) {
+        nextCoords = {
+          latitude: d.latitude ?? null,
+          longitude: d.longitude ?? null,
+        };
+      } else {
+        const locationTextChanged =
+          (d.pincode && d.pincode !== auth.ctx.business.pincode) ||
+          (d.city && d.city !== auth.ctx.business.city) ||
+          (d.state && d.state !== auth.ctx.business.state) ||
+          auth.ctx.business.latitude === null ||
+          auth.ctx.business.longitude === null;
+        if (locationTextChanged) {
+          const resolved = await resolveCoordinatesFromLocation({
+            pincode: d.pincode ?? auth.ctx.business.pincode,
+            city: d.city ?? auth.ctx.business.city,
+            state: d.state ?? auth.ctx.business.state,
+          });
+          if (resolved) {
+            nextCoords = resolved;
+          }
+        }
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const profile = await tx.profile.update({
         where: { id: auth.ctx.profile.id },
@@ -54,6 +85,7 @@ export async function PATCH(req: NextRequest) {
 
       let business = auth.ctx.business;
       if (business) {
+        const isWholesaler = business.type === "WHOLESALER";
         business = await tx.business.update({
           where: { id: business.id },
           data: {
@@ -62,9 +94,17 @@ export async function PATCH(req: NextRequest) {
             ...(d.licenseNumber !== undefined ? { licenseNumber: d.licenseNumber } : {}),
             ...(d.description !== undefined ? { description: d.description } : {}),
             ...(d.address ? { address: d.address } : {}),
+            ...(d.locality !== undefined ? { locality: d.locality } : {}),
             ...(d.city ? { city: d.city } : {}),
             ...(d.state ? { state: d.state } : {}),
             ...(d.pincode ? { pincode: d.pincode } : {}),
+            ...(nextCoords ? { latitude: nextCoords.latitude, longitude: nextCoords.longitude } : {}),
+            ...(isWholesaler && d.deliveryRadiusKm !== undefined
+              ? { deliveryRadiusKm: d.deliveryRadiusKm }
+              : {}),
+            ...(isWholesaler && d.serviceablePincodes !== undefined
+              ? { serviceablePincodes: d.serviceablePincodes }
+              : {}),
             ...(d.minimumOrderValue !== undefined
               ? { minimumOrderValue: d.minimumOrderValue }
               : {}),

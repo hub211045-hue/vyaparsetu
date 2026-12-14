@@ -1,13 +1,48 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShoppingCart, Trash2, CheckCircle2, ArrowRight } from "lucide-react";
+import {
+  ShoppingCart,
+  Trash2,
+  CheckCircle2,
+  ArrowRight,
+  MapPin,
+  LocateFixed,
+  Loader2,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  evaluateDeliveryServiceability,
+  formatDistanceLabel,
+  INDIAN_PINCODE_REGEX,
+  sanitizePincodeInput,
+  type WholesalerServiceArea,
+} from "@/lib/location-utils";
 import { formatINR } from "@/lib/utils";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { Card, EmptyState } from "@/components/ui";
+
+interface StoreLocation {
+  address: string;
+  locality?: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+interface DeliveryDraft {
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
 
 export default function ShopkeeperCartPage() {
   const router = useRouter();
@@ -17,10 +52,131 @@ export default function ShopkeeperCartPage() {
   const [paymentMethods, setPaymentMethods] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [storeLocation, setStoreLocation] = useState<StoreLocation | null>(null);
+  const [wholesalerMeta, setWholesalerMeta] = useState<Record<string, WholesalerServiceArea>>({});
+  const [deliveryDrafts, setDeliveryDrafts] = useState<Record<string, DeliveryDraft>>({});
+  const [detectingGpsFor, setDetectingGpsFor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (groupedByWholesaler.length === 0) return;
+    let active = true;
+    fetch("/api/shopkeeper/wholesalers")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        if (d.shopkeeperLocation) {
+          setStoreLocation(d.shopkeeperLocation);
+        }
+        const map: Record<string, WholesalerServiceArea> = {};
+        for (const c of d.connections ?? []) {
+          if (c.wholesaler?.id) {
+            map[c.wholesaler.id] = c.wholesaler;
+          }
+        }
+        setWholesalerMeta(map);
+      })
+      .catch(() => {
+        // Non-blocking fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [groupedByWholesaler.length]);
+
+  function getActiveDraft(wholesalerId: string): DeliveryDraft {
+    if (deliveryDrafts[wholesalerId]) return deliveryDrafts[wholesalerId];
+    return {
+      address: storeLocation?.address || "",
+      city: storeLocation?.city || "",
+      state: storeLocation?.state || "",
+      pincode: storeLocation?.pincode || "",
+      latitude: storeLocation?.latitude ?? null,
+      longitude: storeLocation?.longitude ?? null,
+    };
+  }
+
+  function updateDraft(wholesalerId: string, patch: Partial<DeliveryDraft>) {
+    setDeliveryDrafts((prev) => ({
+      ...prev,
+      [wholesalerId]: { ...getActiveDraft(wholesalerId), ...patch },
+    }));
+  }
+
+  async function lookupPinForOrder(wholesalerId: string, rawPin: string) {
+    const clean = sanitizePincodeInput(rawPin);
+    updateDraft(wholesalerId, { pincode: clean });
+    if (!INDIAN_PINCODE_REGEX.test(clean)) return;
+    try {
+      const res = await fetch(`/api/location/pincode?code=${encodeURIComponent(clean)}`);
+      const json = await res.json();
+      if (res.ok && json.location) {
+        updateDraft(wholesalerId, {
+          pincode: json.location.pincode,
+          city: json.location.city,
+          state: json.location.state,
+          latitude: json.location.latitude,
+          longitude: json.location.longitude,
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  function detectGpsForOrder(wholesalerId: string) {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      pushToast("GPS is unavailable in this browser.", "error");
+      return;
+    }
+    setDetectingGpsFor(wholesalerId);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch("/api/location/reverse", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            }),
+          });
+          const json = await res.json();
+          if (res.ok && json.location) {
+            updateDraft(wholesalerId, {
+              address: json.location.streetAddress || getActiveDraft(wholesalerId).address,
+              city: json.location.city || getActiveDraft(wholesalerId).city,
+              state: json.location.state || getActiveDraft(wholesalerId).state,
+              pincode: json.location.pincode || getActiveDraft(wholesalerId).pincode,
+              latitude: json.location.latitude,
+              longitude: json.location.longitude,
+            });
+            pushToast("Delivery location updated from GPS!", "success");
+          }
+        } catch {
+          pushToast("Could not resolve GPS address.", "error");
+        } finally {
+          setDetectingGpsFor(null);
+        }
+      },
+      () => {
+        setDetectingGpsFor(null);
+        pushToast("Location permission denied.", "error");
+      },
+      { enableHighAccuracy: true, timeout: 9000 }
+    );
+  }
 
   async function placeOrderForWholesaler(wholesalerId: string) {
     const group = groupedByWholesaler.find((g) => g.wholesalerId === wholesalerId);
     if (!group) return;
+
+    const draft = getActiveDraft(wholesalerId);
+    const formattedAddress = [draft.address, draft.city, draft.state]
+      .filter(Boolean)
+      .join(", ");
+    const resolvedDeliveryAddress = formattedAddress
+      ? `${formattedAddress}${draft.pincode ? ` - ${draft.pincode}` : ""}`
+      : undefined;
 
     setSubmittingId(wholesalerId);
     try {
@@ -30,6 +186,7 @@ export default function ShopkeeperCartPage() {
         body: JSON.stringify({
           wholesalerId,
           paymentMethod: paymentMethods[wholesalerId] || "CREDIT",
+          deliveryAddress: resolvedDeliveryAddress,
           notes: notes[wholesalerId] || undefined,
           items: group.items.map((i) => ({
             productId: i.productId,
@@ -166,6 +323,89 @@ export default function ShopkeeperCartPage() {
                   />
                 </div>
               </div>
+
+              {/* Delivery Location & Pincode Check */}
+              {(() => {
+                const draft = getActiveDraft(group.wholesalerId);
+                const supplierArea = wholesalerMeta[group.wholesalerId];
+                const check = supplierArea
+                  ? evaluateDeliveryServiceability(supplierArea, {
+                      pincode: draft.pincode,
+                      city: draft.city,
+                      state: draft.state,
+                      latitude: draft.latitude,
+                      longitude: draft.longitude,
+                    })
+                  : null;
+                const dist = formatDistanceLabel(check?.distanceKm);
+
+                return (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                        <MapPin className="h-3.5 w-3.5 text-[#0071e3]" />
+                        Delivery Location &amp; Pincode
+                      </p>
+                      <div className="flex items-center gap-2">
+                        {check && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              check.serviceable
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                : "border-amber-200 bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {!check.serviceable && <AlertTriangle className="h-3 w-3" />}
+                            {check.badgeLabel}
+                            {dist ? ` · ${dist}` : ""}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => detectGpsForOrder(group.wholesalerId)}
+                          disabled={detectingGpsFor === group.wholesalerId}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#0071e3] hover:border-[#0071e3] disabled:opacity-60"
+                        >
+                          {detectingGpsFor === group.wholesalerId ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <LocateFixed className="h-3 w-3" />
+                          )}
+                          Use GPS
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        value={draft.address}
+                        onChange={(e) =>
+                          updateDraft(group.wholesalerId, { address: e.target.value })
+                        }
+                        placeholder="Delivery street / godown address"
+                        className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        value={draft.city}
+                        onChange={(e) =>
+                          updateDraft(group.wholesalerId, { city: e.target.value })
+                        }
+                        placeholder="City"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={draft.pincode}
+                        onChange={(e) => lookupPinForOrder(group.wholesalerId, e.target.value)}
+                        placeholder="Pincode"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex justify-end">
                 <button

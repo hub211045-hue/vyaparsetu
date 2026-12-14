@@ -29,6 +29,46 @@ const optSafeUrl = (max = 600) =>
       .optional()
   );
 
+const pincodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[1-9]\d{5}$/, "Enter a valid 6-digit Indian pincode");
+
+const optCoordinate = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+    z.number().min(min).max(max).nullable().optional()
+  );
+
+const optDeliveryRadiusKm = z.preprocess(
+  (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+  z.number().int().min(1, "Radius must be at least 1 km").max(3000, "Max 3000 km").nullable().optional()
+);
+
+const optServiceablePincodes = z.preprocess(
+  (v) => {
+    if (v === undefined || v === null) return undefined;
+    if (Array.isArray(v)) {
+      return Array.from(new Set(v.map((item) => String(item).trim()).filter(Boolean)));
+    }
+    if (typeof v === "string") {
+      return Array.from(
+        new Set(
+          v
+            .split(/[\s,;]+/)
+            .map((item) => item.trim())
+            .filter(Boolean)
+        )
+      );
+    }
+    return v;
+  },
+  z
+    .array(pincodeSchema)
+    .max(100, "Maximum 100 serviceable pincodes supported")
+    .optional()
+);
+
 export const registerSchema = z
   .object({
     role: z.enum(["WHOLESALER", "SHOPKEEPER"]),
@@ -42,9 +82,14 @@ export const registerSchema = z
     licenseNumber: optStr(50),
     description: optStr(1000),
     address: z.string().trim().min(3, "Business address is required").max(300),
+    locality: optStr(120),
     city: z.string().trim().min(2, "City is required").max(80),
     state: z.string().trim().min(2, "State is required").max(80),
-    pincode: z.string().trim().min(4, "Pincode is required").max(12),
+    pincode: pincodeSchema,
+    latitude: optCoordinate(-90, 90),
+    longitude: optCoordinate(-180, 180),
+    deliveryRadiusKm: optDeliveryRadiusKm,
+    serviceablePincodes: optServiceablePincodes,
   })
   .superRefine((val, ctx) => {
     if (!val.googleOnboarding && (!val.password || val.password.length < 6)) {
@@ -70,9 +115,14 @@ export const profileUpdateSchema = z.object({
   licenseNumber: optStr(50),
   description: optStr(1000),
   address: z.string().trim().min(3).max(300).optional(),
+  locality: optStr(120),
   city: z.string().trim().min(2).max(80).optional(),
   state: z.string().trim().min(2).max(80).optional(),
-  pincode: z.string().trim().min(4).max(12).optional(),
+  pincode: pincodeSchema.optional(),
+  latitude: optCoordinate(-90, 90),
+  longitude: optCoordinate(-180, 180),
+  deliveryRadiusKm: optDeliveryRadiusKm,
+  serviceablePincodes: optServiceablePincodes,
   minimumOrderValue: z.preprocess(
     emptyToUndefined,
     z.coerce.number().min(0).max(MAX_MONEY).optional()

@@ -1,10 +1,25 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Check, X, Ban, Store, UserPlus } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Check, X, Ban, Store, UserPlus, MapPin, Search } from "lucide-react";
+import type { DeliveryServiceabilityResult } from "@/lib/location-utils";
 import { formatINR } from "@/lib/utils";
 import { useToast } from "@/components/ToastProvider";
+import { LocationBadgeRow } from "@/components/location/LocationBadgeRow";
 import { Card, EmptyState, LoadingState, StatusBadge } from "@/components/ui";
+
+interface HubLocation {
+  address: string;
+  locality?: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  deliveryRadiusKm?: number | null;
+  serviceablePincodes?: string[];
+}
 
 interface ConnectionItem {
   id: string;
@@ -13,28 +28,42 @@ interface ConnectionItem {
   shopkeeper: {
     id: string;
     businessName: string;
+    address?: string | null;
+    locality?: string | null;
     city: string;
     state: string;
+    pincode: string;
+    latitude?: number | null;
+    longitude?: number | null;
     phone: string;
     gstNumber?: string | null;
     ownerProfile: { fullName: string; email: string };
   };
   stats: { orderCount: number; totalValue: number };
   khata?: { outstandingBalance: number } | null;
+  serviceability?: DeliveryServiceabilityResult;
 }
 
 interface DiscoverableShopkeeper {
   id: string;
   businessName: string;
+  address?: string | null;
+  locality?: string | null;
   city: string;
   state: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
   verificationStatus: string;
+  serviceability?: DeliveryServiceabilityResult;
 }
 
 export default function WholesalerShopkeepersPage() {
   const { pushToast } = useToast();
+  const [hubLocation, setHubLocation] = useState<HubLocation | null>(null);
   const [connections, setConnections] = useState<ConnectionItem[]>([]);
   const [discoverable, setDiscoverable] = useState<DiscoverableShopkeeper[]>([]);
+  const [locationQuery, setLocationQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -44,6 +73,7 @@ export default function WholesalerShopkeepersPage() {
       .then((r) => r.json())
       .then((d) => {
         if (!active) return;
+        setHubLocation(d.wholesalerLocation ?? null);
         setConnections(d.connections ?? []);
         setDiscoverable(d.discoverableShopkeepers ?? []);
       })
@@ -54,6 +84,30 @@ export default function WholesalerShopkeepersPage() {
       active = false;
     };
   }, [reloadTick]);
+
+  const filteredConnections = useMemo(() => {
+    const q = locationQuery.trim().toLowerCase();
+    if (!q) return connections;
+    return connections.filter(
+      (c) =>
+        c.shopkeeper.businessName.toLowerCase().includes(q) ||
+        c.shopkeeper.city.toLowerCase().includes(q) ||
+        (c.shopkeeper.locality ?? "").toLowerCase().includes(q) ||
+        c.shopkeeper.pincode.includes(q)
+    );
+  }, [connections, locationQuery]);
+
+  const filteredDiscoverable = useMemo(() => {
+    const q = locationQuery.trim().toLowerCase();
+    if (!q) return discoverable;
+    return discoverable.filter(
+      (s) =>
+        s.businessName.toLowerCase().includes(q) ||
+        s.city.toLowerCase().includes(q) ||
+        (s.locality ?? "").toLowerCase().includes(q) ||
+        s.pincode.includes(q)
+    );
+  }, [discoverable, locationQuery]);
 
   async function updateConn(id: string, status: "ACCEPTED" | "REJECTED" | "BLOCKED") {
     const res = await fetch(`/api/wholesaler/connections/${id}`, {
@@ -88,22 +142,49 @@ export default function WholesalerShopkeepersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Connected Shopkeepers &amp; Retailers</h1>
-        <p className="text-sm text-slate-600">
-          Approve shopkeeper access requests to unlock private wholesale rates and credit ordering.
-        </p>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Connected Shopkeepers &amp; Retailers</h1>
+            <p className="text-sm text-slate-600">
+              Approve nearby kirana requests, view distance from your depot, and invite stores inside your delivery zone.
+            </p>
+          </div>
+          {hubLocation && (
+            <Link
+              href="/wholesaler/settings"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-black/[0.08] px-3 py-2 text-xs font-medium text-[#424245] hover:border-[#0071e3]"
+            >
+              <MapPin className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>
+                Depot: <strong>{hubLocation.city} · {hubLocation.pincode}</strong>
+                {hubLocation.deliveryRadiusKm ? ` (${hubLocation.deliveryRadiusKm} km)` : ""}
+              </span>
+            </Link>
+          )}
+        </div>
+
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            type="search"
+            value={locationQuery}
+            onChange={(e) => setLocationQuery(e.target.value)}
+            placeholder="Filter stores by name, locality, city, or pincode..."
+            className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs focus:border-[#0071e3] focus:outline-hidden"
+          />
+        </div>
       </div>
 
-      {connections.length === 0 ? (
+      {filteredConnections.length === 0 ? (
         <EmptyState
           icon={<Store className="h-6 w-6" />}
-          title="No shopkeeper connections yet"
-          description="Send connection invitations below or wait for kirana stores to request access."
+          title="No matching shopkeeper connections"
+          description="Send connection invitations below or adjust your city/pincode filter."
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {connections.map((c) => (
+          {filteredConnections.map((c) => (
             <Card key={c.id} className="p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -111,8 +192,7 @@ export default function WholesalerShopkeepersPage() {
                     {c.shopkeeper.businessName}
                   </h3>
                   <p className="text-xs text-slate-600">
-                    Owner: {c.shopkeeper.ownerProfile.fullName} · {c.shopkeeper.city},{" "}
-                    {c.shopkeeper.state}
+                    Owner: {c.shopkeeper.ownerProfile.fullName}
                   </p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Ph: {c.shopkeeper.phone}
@@ -121,6 +201,21 @@ export default function WholesalerShopkeepersPage() {
                 </div>
                 <StatusBadge status={c.status} />
               </div>
+
+              <LocationBadgeRow
+                location={{
+                  label: c.shopkeeper.businessName,
+                  address: c.shopkeeper.address,
+                  locality: c.shopkeeper.locality,
+                  city: c.shopkeeper.city,
+                  state: c.shopkeeper.state,
+                  pincode: c.shopkeeper.pincode,
+                  latitude: c.shopkeeper.latitude,
+                  longitude: c.shopkeeper.longitude,
+                }}
+                originLocation={hubLocation}
+                serviceability={c.serviceability}
+              />
 
               <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs">
                 <div>
@@ -186,25 +281,44 @@ export default function WholesalerShopkeepersPage() {
         </div>
       )}
 
-      {discoverable.length > 0 && (
+      {filteredDiscoverable.length > 0 && (
         <div className="space-y-3 pt-2">
-          <h2 className="text-lg font-bold text-slate-900">Invite Registered Kirana Stores</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-slate-900">
+              Invite Registered Kirana Stores ({filteredDiscoverable.length})
+            </h2>
+            <span className="text-xs text-[#6e6e73]">Sorted nearest to your depot</span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {discoverable.map((s) => (
-              <Card key={s.id} className="p-4 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 truncate">{s.businessName}</p>
-                  <p className="text-xs text-slate-500">
-                    {s.city}, {s.state} · {s.verificationStatus}
-                  </p>
+            {filteredDiscoverable.map((s) => (
+              <Card key={s.id} className="p-4 flex flex-col justify-between gap-3">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-slate-900 truncate">{s.businessName}</p>
+                    <StatusBadge status={s.verificationStatus} />
+                  </div>
+                  <LocationBadgeRow
+                    location={{
+                      label: s.businessName,
+                      address: s.address,
+                      locality: s.locality,
+                      city: s.city,
+                      state: s.state,
+                      pincode: s.pincode,
+                      latitude: s.latitude,
+                      longitude: s.longitude,
+                    }}
+                    originLocation={hubLocation}
+                    serviceability={s.serviceability}
+                  />
                 </div>
                 <button
                   type="button"
                   onClick={() => inviteShop(s.id)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 shrink-0"
+                  className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
-                  Invite
+                  Invite Store
                 </button>
               </Card>
             ))}

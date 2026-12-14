@@ -20,8 +20,12 @@ export interface DrawerProductItem {
   inStock?: boolean;
   stockQty?: number;
   wholesalerName?: string;
+  wholesalerLocality?: string | null;
   wholesalerCity?: string;
   wholesalerState?: string;
+  wholesalerPincode?: string | null;
+  wholesalerDeliveryRadiusKm?: number | null;
+  wholesalerServiceablePincodes?: string[];
   wholesalerVerified?: boolean;
 }
 
@@ -204,11 +208,12 @@ export function ProductQuickDrawer({
                   <p className="text-xs font-semibold text-[#1d1d1f] truncate">
                     {product.wholesalerName}
                   </p>
-                  {(product.wholesalerCity || product.wholesalerState) && (
+                  {(product.wholesalerCity || product.wholesalerState || product.wholesalerPincode) && (
                     <p className="text-[11px] text-[#6e6e73] truncate">
-                      {[product.wholesalerCity, product.wholesalerState]
+                      {[product.wholesalerLocality, product.wholesalerCity, product.wholesalerState]
                         .filter(Boolean)
                         .join(", ")}
+                      {product.wholesalerPincode ? ` · ${product.wholesalerPincode}` : ""}
                     </p>
                   )}
                 </div>
