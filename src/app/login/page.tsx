@@ -177,8 +177,17 @@ function LoginFormInner() {
   }
 
   return (
-    <div className="mx-auto max-w-lg px-4 sm:px-6 py-12 flex-1 w-full">
-      <div className="rounded-3xl border border-black/[0.08] bg-white p-6 sm:p-8 shadow-[0_24px_60px_rgba(20,24,31,0.08)] space-y-6">
+    <div className="mx-auto max-w-lg px-3 sm:px-6 py-6 sm:py-12 flex-1 w-full">
+      <div className="mb-3 flex justify-center">
+        <Link
+          href="/#catalogue"
+          className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-4 py-1.5 text-xs font-semibold text-[#1d1d1f] shadow-2xs hover:border-[#0071e3] hover:text-[#0071e3] transition-colors"
+        >
+          Want to explore first? Browse Products Without Login
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+      <div className="rounded-3xl border border-black/[0.08] bg-white p-5 sm:p-8 shadow-[0_24px_60px_rgba(20,24,31,0.08)] space-y-6">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0071e3]/[0.08] border border-[#0071e3]/20 px-3 py-1 text-xs font-bold text-[#0071e3]">
             <LogIn className="h-3.5 w-3.5" />

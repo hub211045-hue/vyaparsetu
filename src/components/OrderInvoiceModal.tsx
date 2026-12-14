@@ -91,7 +91,7 @@ export function OrderInvoiceModal({
 
         <div
           id="vyapar-invoice-sheet"
-          className="rounded-xl border border-slate-200 bg-white p-5 sm:p-7 space-y-6 text-slate-900"
+          className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-7 space-y-5 sm:space-y-6 text-slate-900"
         >
           {/* Header */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
@@ -232,7 +232,7 @@ export function OrderInvoiceModal({
               )}
             </div>
 
-            <div className="min-w-[210px] space-y-1.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+            <div className="w-full sm:w-auto sm:min-w-[210px] space-y-1.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
               <div className="flex justify-between text-slate-600">
                 <span>Subtotal</span>
                 <span>{formatINR(order.subtotal)}</span>

@@ -26,6 +26,7 @@ body {
   color: #1d1d1f;
   font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 h1,

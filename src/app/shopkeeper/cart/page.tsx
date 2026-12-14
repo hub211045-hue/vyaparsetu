@@ -250,9 +250,9 @@ export default function ShopkeeperCartPage() {
                 {group.items.map((item) => (
                   <div
                     key={item.productId}
-                    className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs"
                   >
-                    <div className="min-w-[200px] flex-1">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-slate-900">{item.name}</p>
                       <p className="text-slate-500">
                         {item.brand} · {formatINR(item.sellingPrice)} / {item.unit} (MOQ:{" "}
@@ -260,7 +260,7 @@ export default function ShopkeeperCartPage() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-1 sm:pt-0">
                       <input
                         type="number"
                         min={item.minOrderQty}
@@ -273,7 +273,7 @@ export default function ShopkeeperCartPage() {
                         }
                         className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
                       />
-                      <span className="w-24 text-right font-bold text-slate-900">
+                      <span className="sm:w-24 text-right font-bold text-slate-900 tabular-nums">
                         {formatINR(item.sellingPrice * item.quantity)}
                       </span>
                       <button

@@ -303,7 +303,7 @@ export function PincodeLocationPicker({
           type="button"
           onClick={handleDetectGps}
           disabled={detectingGps}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-black/[0.12] px-3 py-2 text-xs font-semibold text-[#1d1d1f] hover:border-[#0071e3] hover:text-[#0071e3] disabled:opacity-60 shadow-2xs transition-all"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-white border border-black/[0.12] px-3 py-2 text-xs font-semibold text-[#1d1d1f] hover:border-[#0071e3] hover:text-[#0071e3] disabled:opacity-60 shadow-2xs transition-all"
         >
           {detectingGps ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
@@ -347,7 +347,7 @@ export function PincodeLocationPicker({
               }}
               required={required}
               placeholder="6-digit e.g. 452007"
-              className={`${INPUT_CLASS} font-mono tracking-wider`}
+              className={`${INPUT_CLASS} min-w-0 flex-1 font-mono tracking-wider`}
             />
             <button
               type="button"

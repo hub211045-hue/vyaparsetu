@@ -125,37 +125,37 @@ async function LiveShowcaseContent() {
     <>
       {/* Live Market Metrics Ribbon */}
       <section className="border-y border-black/[0.08] bg-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 grid grid-cols-2 lg:grid-cols-4 gap-5 text-center sm:text-left tabular-nums">
-          <div className="sm:border-r sm:border-black/[0.07] sm:pr-4">
-            <p className="text-2xl sm:text-3xl font-bold text-[#0071e3]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 text-center sm:text-left tabular-nums">
+          <div className="border-r border-black/[0.07] pr-3 sm:pr-4">
+            <p className="text-xl sm:text-3xl font-bold text-[#0071e3]">
               {verifiedWholesalers}+
             </p>
-            <p className="text-xs font-medium text-[#6e6e73] mt-0.5">
-              Verified Wholesale Distributors
+            <p className="text-[11px] sm:text-xs font-medium text-[#6e6e73] mt-0.5">
+              Verified Distributors
             </p>
           </div>
           <div className="lg:border-r lg:border-black/[0.07] lg:pr-4">
-            <p className="text-2xl sm:text-3xl font-bold text-[#1d1d1f]">
+            <p className="text-xl sm:text-3xl font-bold text-[#1d1d1f]">
               {verifiedShopkeepers}+
             </p>
-            <p className="text-xs font-medium text-[#6e6e73] mt-0.5">
-              Active Kirana Retail Stores
+            <p className="text-[11px] sm:text-xs font-medium text-[#6e6e73] mt-0.5">
+              Kirana Retail Stores
             </p>
           </div>
-          <div className="sm:border-r sm:border-black/[0.07] sm:pr-4">
-            <p className="text-2xl sm:text-3xl font-bold text-[#5e5ce6]">
+          <div className="border-r border-t lg:border-t-0 border-black/[0.07] pt-3 lg:pt-0 pr-3 sm:pr-4">
+            <p className="text-xl sm:text-3xl font-bold text-[#5e5ce6]">
               {products.length}
             </p>
-            <p className="text-xs font-medium text-[#6e6e73] mt-0.5">
-              Packaged SKUs Across 9 Lines
+            <p className="text-[11px] sm:text-xs font-medium text-[#6e6e73] mt-0.5">
+              Packaged SKUs Live
             </p>
           </div>
-          <div>
-            <p className="text-2xl sm:text-3xl font-bold text-[#1d1d1f]">
+          <div className="border-t lg:border-t-0 border-black/[0.07] pt-3 lg:pt-0">
+            <p className="text-xl sm:text-3xl font-bold text-[#1d1d1f]">
               {totalOrders}+
             </p>
-            <p className="text-xs font-medium text-[#6e6e73] mt-0.5">
-              Digital B2B Orders Processed
+            <p className="text-[11px] sm:text-xs font-medium text-[#6e6e73] mt-0.5">
+              B2B Orders Processed
             </p>
           </div>
         </div>
@@ -183,58 +183,58 @@ export default function HomePage() {
       <PublicHeader />
 
       {/* macOS Sequoia Light Keynote Hero + Unified Desktop Window */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#f5f5f7] to-[#f5f5f7] pt-12 pb-16 sm:pt-18 sm:pb-22">
+      <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#f5f5f7] to-[#f5f5f7] pt-6 pb-8 sm:pt-14 sm:pb-18">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-80 w-[44rem] rounded-full bg-[#0071e3]/10 blur-[110px]"
         />
 
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-6">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white border border-black/[0.08] px-3.5 py-1.5 text-xs font-semibold text-[#1d1d1f] shadow-2xs">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 items-center">
+          <div className="lg:col-span-6 space-y-4 sm:space-y-6">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white border border-black/[0.08] px-3 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-[#1d1d1f] shadow-2xs">
               <Sparkles className="h-3.5 w-3.5 text-[#0071e3]" />
               India&apos;s B2B Wholesale &amp; Kirana OS
             </span>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-[-0.03em] leading-[1.06] text-[#1d1d1f]">
+            <h1 className="text-[1.85rem] sm:text-5xl lg:text-[3.5rem] font-bold tracking-[-0.03em] leading-[1.1] text-[#1d1d1f]">
               Direct Wholesale Commerce.{" "}
               <span className="bg-gradient-to-r from-[#0071e3] via-[#3b82f6] to-[#5e5ce6] bg-clip-text text-transparent">
                 Built for Speed &amp; Scale.
               </span>
             </h1>
 
-            <p className="text-sm sm:text-base text-[#6e6e73] leading-relaxed max-w-xl">
-              Compare multi-brand FMCG inventory, unlock confidential distributor contract rates, request custom stock quotes, and manage live tempo dispatch and GST Khata in one trade engine.
+            <p className="text-xs sm:text-base text-[#6e6e73] leading-relaxed max-w-xl">
+              Compare multi-brand FMCG inventory, unlock confidential distributor rates, request stock quotes, and manage live dispatch and GST Khata in one place.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-1">
+              <a
+                href="#catalogue"
+                className="inline-flex items-center gap-2 rounded-full bg-[#0071e3] px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#005bb5] shadow-[0_6px_18px_rgba(0,113,227,0.3)] active:scale-[0.98] transition-all"
+              >
+                Explore Products
+                <ArrowRight className="h-4 w-4" />
+              </a>
               <Link
                 href="/register?role=SHOPKEEPER"
-                className="inline-flex items-center gap-2 rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#005bb5] shadow-[0_6px_18px_rgba(0,113,227,0.3)] active:scale-[0.98] transition-all"
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#1d1d1f] hover:bg-black/[0.03] shadow-2xs transition-all"
               >
-                <Store className="h-4 w-4" />
+                <Store className="h-3.5 w-3.5 text-[#0071e3]" />
                 Join as Shopkeeper
-                <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/register?role=WHOLESALER"
-                className="inline-flex items-center gap-2 rounded-full border border-black/[0.1] bg-white px-5 py-2.5 text-sm font-semibold text-[#1d1d1f] hover:bg-black/[0.03] shadow-2xs transition-all"
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.1] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#1d1d1f] hover:bg-black/[0.03] shadow-2xs transition-all"
               >
-                <Building2 className="h-4 w-4 text-[#0071e3]" />
+                <Building2 className="h-3.5 w-3.5 text-[#0071e3]" />
                 Register Wholesaler
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex items-center rounded-full px-4 py-2.5 text-sm font-semibold text-[#0071e3] hover:bg-[#0071e3]/[0.06] transition-colors"
-              >
-                Sign In
               </Link>
             </div>
           </div>
 
           {/* Clean Apple-Style Translucent Bento Showcase */}
-          <div className="lg:col-span-6 space-y-3.5">
-            <div className="grid grid-cols-3 gap-3">
+          <div className="lg:col-span-6 space-y-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               {[
                 {
                   href: "/products/basmati-rice",
@@ -258,28 +258,28 @@ export default function HomePage() {
                 <Link
                   key={tile.href}
                   href={tile.href}
-                  className="group relative overflow-hidden rounded-[20px] border border-black/[0.08] bg-white shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(0,0,0,0.1)] transition-all"
+                  className="group relative overflow-hidden rounded-2xl sm:rounded-[20px] border border-black/[0.08] bg-white shadow-[0_6px_20px_rgba(0,0,0,0.05)] hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(0,0,0,0.1)] transition-all"
                 >
-                  <div className="h-28 sm:h-32 w-full bg-[#f5f5f7] overflow-hidden">
+                  <div className="h-20 sm:h-32 w-full bg-white p-1.5 sm:p-2 overflow-hidden flex items-center justify-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={tile.img}
                       alt={tile.title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-105"
                     />
                   </div>
-                  <div className="p-2.5 bg-white">
-                    <p className="text-xs font-bold text-[#1d1d1f] truncate group-hover:text-[#0071e3] transition-colors">
+                  <div className="px-2 pb-2 pt-1 sm:p-2.5 bg-white border-t border-black/[0.04]">
+                    <p className="text-[11px] sm:text-xs font-bold text-[#1d1d1f] truncate group-hover:text-[#0071e3] transition-colors">
                       {tile.title}
                     </p>
-                    <p className="text-[10px] text-[#6e6e73] truncate">{tile.sub}</p>
+                    <p className="text-[9px] sm:text-[10px] text-[#6e6e73] truncate">{tile.sub}</p>
                   </div>
                 </Link>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="rounded-[20px] border border-black/[0.08] bg-white/90 backdrop-blur-xl p-5 space-y-2 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-2xl sm:rounded-[20px] border border-black/[0.08] bg-white/90 backdrop-blur-xl p-4 sm:p-5 space-y-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0071e3]">
                     <Building2 className="h-3.5 w-3.5" />
@@ -294,7 +294,7 @@ export default function HomePage() {
                 </p>
               </div>
 
-              <div className="rounded-[20px] border border-black/[0.08] bg-white/90 backdrop-blur-xl p-5 space-y-2 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
+              <div className="rounded-2xl sm:rounded-[20px] border border-black/[0.08] bg-white/90 backdrop-blur-xl p-4 sm:p-5 space-y-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.04)]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5e5ce6]">
                     <Store className="h-3.5 w-3.5" />
@@ -320,9 +320,9 @@ export default function HomePage() {
       {/* Bento Architecture */}
       <section
         id="how-it-works"
-        className="border-t border-black/[0.08] bg-white py-18"
+        className="border-t border-black/[0.08] bg-white py-12 sm:py-18"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-10">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-8 sm:space-y-10">
           <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="space-y-2 max-w-2xl">
               <span className="rounded-full bg-[#0071e3]/10 px-3.5 py-1 text-xs font-semibold text-[#0071e3]">

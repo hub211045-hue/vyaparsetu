@@ -324,7 +324,7 @@ export function TwoFactorSecurityCard() {
                         maxLength={8}
                         required
                         placeholder="123456"
-                        className={`${INPUT_CLASS} max-w-[180px] font-mono tracking-widest text-center`}
+                        className={`${INPUT_CLASS} w-full sm:max-w-[180px] font-mono tracking-widest text-center`}
                       />
                       <button
                         type="submit"
@@ -482,7 +482,7 @@ export function TwoFactorSecurityCard() {
                   </button>
 
                   {emailOtpSent && (
-                    <form onSubmit={(e) => verifyChannelOtp("EMAIL", e)} className="flex gap-2">
+                    <form onSubmit={(e) => verifyChannelOtp("EMAIL", e)} className="flex flex-wrap gap-2">
                       <input
                         value={emailOtpCode}
                         onChange={(e) => setEmailOtpCode(e.target.value)}
@@ -490,7 +490,7 @@ export function TwoFactorSecurityCard() {
                         maxLength={6}
                         required
                         placeholder="6-digit OTP"
-                        className={`${INPUT_CLASS} max-w-[140px] font-mono text-xs`}
+                        className={`${INPUT_CLASS} w-full sm:max-w-[140px] font-mono text-xs`}
                       />
                       <button
                         type="submit"
@@ -537,7 +537,7 @@ export function TwoFactorSecurityCard() {
                     value={smsPhone}
                     onChange={(e) => setSmsPhone(e.target.value)}
                     placeholder="Optional new 10-digit mobile"
-                    className={`${INPUT_CLASS} max-w-[190px] py-1.5 text-xs`}
+                    className={`${INPUT_CLASS} w-full sm:max-w-[190px] py-1.5 text-xs`}
                   />
                   <button
                     type="button"
@@ -554,7 +554,7 @@ export function TwoFactorSecurityCard() {
                 </div>
 
                 {smsOtpSent && (
-                  <form onSubmit={(e) => verifyChannelOtp("SMS", e)} className="flex gap-2">
+                  <form onSubmit={(e) => verifyChannelOtp("SMS", e)} className="flex flex-wrap gap-2">
                     <input
                       value={smsOtpCode}
                       onChange={(e) => setSmsOtpCode(e.target.value)}
@@ -562,7 +562,7 @@ export function TwoFactorSecurityCard() {
                       maxLength={6}
                       required
                       placeholder="6-digit OTP"
-                      className={`${INPUT_CLASS} max-w-[140px] font-mono text-xs`}
+                      className={`${INPUT_CLASS} w-full sm:max-w-[140px] font-mono text-xs`}
                     />
                     <button
                       type="submit"

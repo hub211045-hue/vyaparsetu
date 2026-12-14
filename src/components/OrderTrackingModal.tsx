@@ -111,26 +111,26 @@ export function OrderTrackingModal({
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="grid grid-cols-5 gap-2">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4">
+            <div className="grid grid-cols-5 gap-1 sm:gap-2">
               {STEPS.map((step, idx) => {
                 const reached = currentIdx >= idx;
                 const Icon = step.icon;
                 return (
-                  <div key={step.key} className="flex flex-col items-center text-center">
+                  <div key={step.key} className="flex flex-col items-center text-center min-w-0">
                     <div
                       className={cn(
-                        "flex h-9 w-9 items-center justify-center rounded-full border text-xs font-bold transition-colors",
+                        "flex h-7 w-7 sm:h-9 sm:w-9 items-center justify-center rounded-full border text-xs font-bold transition-colors",
                         reached
                           ? "border-[#0071e3] bg-[#0071e3] text-white"
                           : "border-slate-300 bg-white text-slate-400"
                       )}
                     >
-                      <Icon className="h-4 w-4" />
+                      <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </div>
                     <span
                       className={cn(
-                        "mt-1.5 text-[11px] font-semibold leading-tight",
+                        "mt-1.5 text-[9px] sm:text-[11px] font-semibold leading-tight break-words",
                         reached ? "text-[#0071e3]" : "text-slate-400"
                       )}
                     >
