@@ -88,10 +88,10 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7]">
+    <div className="min-h-screen w-full min-w-0 flex flex-col bg-[#f5f5f7]">
       <PublicHeader />
 
-      <main className="mx-auto max-w-md px-4 py-14 flex-1 w-full">
+      <main className="mx-auto max-w-md px-4 py-14 flex-1 w-full min-w-0">
         <div className="rounded-3xl border border-black/[0.08] bg-white p-6 sm:p-8 shadow-[0_24px_60px_rgba(20,24,31,0.08)] space-y-5">
           <div className="flex items-center gap-2 text-[#0071e3]">
             <KeyRound className="h-5 w-5" />

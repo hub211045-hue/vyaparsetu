@@ -31,7 +31,7 @@ export function ProductVisual({
           src={safeSrc}
           alt={name}
           onError={() => setErrored(true)}
-          className="h-full w-full object-contain transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+          className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
         />
       </div>
     );

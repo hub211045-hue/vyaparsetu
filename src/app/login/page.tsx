@@ -396,7 +396,7 @@ function LoginFormInner() {
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7]">
+    <div className="min-h-screen w-full min-w-0 flex flex-col bg-[#f5f5f7]">
       <PublicHeader />
       <Suspense fallback={<LoadingState label="Preparing sign-in form..." />}>
         <LoginFormInner />

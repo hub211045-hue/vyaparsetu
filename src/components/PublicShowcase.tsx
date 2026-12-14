@@ -195,7 +195,7 @@ export function PublicShowcase({
   return (
     <section
       id="catalogue"
-      className="relative mx-auto max-w-7xl px-4 sm:px-6 py-10 sm:py-16 space-y-6 sm:space-y-8"
+      className="relative w-full min-w-0 mx-auto max-w-7xl px-4 sm:px-6 py-10 sm:py-16 space-y-6 sm:space-y-8"
     >
       {/* Header & Search */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 sm:gap-5">
@@ -276,7 +276,7 @@ export function PublicShowcase({
       )}
 
       {/* macOS Segmented Category Filter Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 no-scrollbar">
+      <div className="w-full min-w-0 flex items-center gap-1.5 overflow-x-auto pb-2 no-scrollbar">
         <button
           type="button"
           onClick={() => setActiveGroup("ALL")}
@@ -341,21 +341,21 @@ export function PublicShowcase({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="w-full min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {filteredProducts.map((p, idx) => (
-            <ScrollReveal key={p.id} delayMs={(idx % 3) * 45}>
-              <PerspectiveCard className="h-full rounded-[20px] border border-black/[0.08] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)]">
+            <ScrollReveal key={p.id} delayMs={(idx % 3) * 45} className="w-full min-w-0">
+              <PerspectiveCard className="h-full w-full min-w-0 rounded-[20px] border border-black/[0.08] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)]">
                 <button
                   type="button"
                   onClick={() => setSelectedProduct(p)}
-                  className="group flex h-full w-full flex-col text-left overflow-hidden rounded-[20px] focus:outline-hidden"
+                  className="group flex h-full w-full min-w-0 flex-col text-left overflow-hidden rounded-[20px] focus:outline-hidden"
                 >
-                  <div className="relative h-48 sm:h-56 w-full bg-white p-3 overflow-hidden border-b border-black/[0.06] flex items-center justify-center">
+                  <div className="relative h-48 sm:h-56 w-full min-w-0 bg-white p-3 overflow-hidden border-b border-black/[0.06] flex items-center justify-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={p.imageUrl}
                       alt={p.name}
-                      className="h-full w-full object-contain transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+                      className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                     />
                     <span className="absolute top-3 left-3 rounded-full bg-white/90 backdrop-blur-md border border-black/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d1d1f] shadow-2xs">
                       {p.brand}
@@ -368,10 +368,10 @@ export function PublicShowcase({
                     )}
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-5 space-y-3.5 w-full">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#6e6e73]">
-                        <span className="truncate font-medium">{p.categoryName}</span>
+                  <div className="flex flex-1 flex-col justify-between p-4 sm:p-5 space-y-3 w-full min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#6e6e73] min-w-0">
+                        <span className="truncate font-medium min-w-0">{p.categoryName}</span>
                         <span
                           className={`inline-flex items-center gap-1 font-semibold shrink-0 ${
                             p.inStock === false ? "text-[#ff3b30]" : "text-[#1d8348]"
@@ -398,8 +398,8 @@ export function PublicShowcase({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-xs w-full gap-2">
-                      <span className="flex items-center gap-1.5 text-[#6e6e73] truncate">
+                    <div className="flex items-center justify-between border-t border-black/[0.06] pt-3 text-xs w-full min-w-0 gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5 text-[#6e6e73]">
                         <Building2 className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
                         <span className="truncate font-medium">
                           {p.wholesalerName}

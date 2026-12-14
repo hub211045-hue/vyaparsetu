@@ -33,7 +33,7 @@ export function ScrollReveal({
           }
         }
       },
-      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
+      { threshold: 0.05, rootMargin: "0px 0px 40px 0px" }
     );
 
     observer.observe(node);
@@ -50,7 +50,7 @@ export function ScrollReveal({
           : "translate3d(0, 16px, 0)",
       }}
       className={cn(
-        "transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
+        "min-w-0 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform",
         visible ? "opacity-100" : "opacity-0",
         className
       )}

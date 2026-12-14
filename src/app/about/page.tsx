@@ -8,10 +8,10 @@ import { ScrollReveal } from "@/components/motion/ScrollReveal";
 
 export default function AboutPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7]">
+    <div className="min-h-screen w-full min-w-0 flex flex-col bg-[#f5f5f7]">
       <PublicHeader />
 
-      <main className="mx-auto max-w-5xl px-4 sm:px-6 py-14 space-y-10 flex-1">
+      <main className="w-full min-w-0 mx-auto max-w-5xl px-4 sm:px-6 py-10 sm:py-14 space-y-8 sm:space-y-10 flex-1">
         <ScrollReveal className="space-y-3">
           <span className="rounded-full bg-[#0071e3]/10 px-3.5 py-1 text-xs font-semibold text-[#0071e3]">
             About VyaparSetu

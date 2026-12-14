@@ -17,7 +17,7 @@ export function PerspectiveCard({
   return (
     <div
       className={cn(
-        "relative transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5",
+        "relative min-w-0 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5",
         className
       )}
     >

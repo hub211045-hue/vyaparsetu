@@ -26,23 +26,23 @@ export function ProductGroupInteractiveGrid({
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="w-full min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
         {items.map((p) => (
           <PerspectiveCard
             key={p.id}
-            className="flex flex-col overflow-hidden rounded-[20px] border border-black/[0.08] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)]"
+            className="w-full min-w-0 flex flex-col overflow-hidden rounded-[20px] border border-black/[0.08] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:shadow-[0_14px_34px_rgba(0,0,0,0.08)]"
           >
             <button
               type="button"
               onClick={() => setSelected(p)}
-              className="group flex flex-1 flex-col text-left w-full focus:outline-hidden"
+              className="group flex flex-1 flex-col text-left w-full min-w-0 focus:outline-hidden"
             >
-              <div className="relative h-56 w-full bg-[#f5f5f7] border-b border-black/[0.06] overflow-hidden">
+              <div className="relative h-48 sm:h-56 w-full min-w-0 bg-white p-3 border-b border-black/[0.06] overflow-hidden flex items-center justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={p.imageUrl}
                   alt={p.name}
-                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+                  className="max-h-full max-w-full w-auto h-auto object-contain transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
                 />
                 {p.isNewArrival && (
                   <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#1d1d1f]/85 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-2xs">

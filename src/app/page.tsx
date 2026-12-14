@@ -124,8 +124,8 @@ async function LiveShowcaseContent() {
   return (
     <>
       {/* Live Market Metrics Ribbon */}
-      <section className="border-y border-black/[0.08] bg-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 text-center sm:text-left tabular-nums">
+      <section className="w-full min-w-0 border-y border-black/[0.08] bg-white">
+        <div className="w-full mx-auto max-w-7xl px-4 sm:px-6 py-4 sm:py-6 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 text-center sm:text-left tabular-nums">
           <div className="border-r border-black/[0.07] pr-3 sm:pr-4">
             <p className="text-xl sm:text-3xl font-bold text-[#0071e3]">
               {verifiedWholesalers}+
@@ -179,11 +179,11 @@ function StaticShowcaseFallback() {
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7]">
+    <div className="min-h-screen w-full min-w-0 flex flex-col bg-[#f5f5f7]">
       <PublicHeader />
 
       {/* macOS Sequoia Light Keynote Hero + Unified Desktop Window */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-white via-[#f5f5f7] to-[#f5f5f7] pt-6 pb-8 sm:pt-14 sm:pb-18">
+      <section className="relative w-full min-w-0 overflow-hidden bg-gradient-to-b from-white via-[#f5f5f7] to-[#f5f5f7] pt-6 pb-8 sm:pt-14 sm:pb-18">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-80 w-[44rem] rounded-full bg-[#0071e3]/10 blur-[110px]"
@@ -320,9 +320,9 @@ export default function HomePage() {
       {/* Bento Architecture */}
       <section
         id="how-it-works"
-        className="border-t border-black/[0.08] bg-white py-12 sm:py-18"
+        className="w-full min-w-0 border-t border-black/[0.08] bg-white py-12 sm:py-18"
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 space-y-8 sm:space-y-10">
+        <div className="w-full mx-auto max-w-7xl px-4 sm:px-6 space-y-8 sm:space-y-10">
           <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="space-y-2 max-w-2xl">
               <span className="rounded-full bg-[#0071e3]/10 px-3.5 py-1 text-xs font-semibold text-[#0071e3]">

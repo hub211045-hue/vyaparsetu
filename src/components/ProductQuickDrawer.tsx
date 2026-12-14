@@ -117,7 +117,7 @@ export function ProductQuickDrawer({
             <img
               src={product.imageUrl}
               alt={product.name}
-              className="h-full w-full object-contain"
+              className="max-h-full max-w-full w-auto h-auto object-contain"
             />
             {product.isNewArrival && (
               <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-[#1d1d1f]/85 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-semibold text-white">

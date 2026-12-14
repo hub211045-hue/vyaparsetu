@@ -130,7 +130,7 @@ export default function ProductGroupPage({
   params: Promise<{ group: string }>;
 }) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7]">
+    <div className="min-h-screen w-full min-w-0 flex flex-col bg-[#f5f5f7]">
       <PublicHeader />
       <Suspense fallback={<LoadingState label="Loading competing brand listings..." />}>
         <GroupBrandsContent params={params} />
