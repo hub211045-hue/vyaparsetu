@@ -12,6 +12,7 @@ import {
   LocateFixed,
   Loader2,
   AlertTriangle,
+  BookmarkPlus,
 } from "lucide-react";
 import {
   evaluateDeliveryServiceability,
@@ -206,6 +207,30 @@ export default function ShopkeeperCartPage() {
     }
   }
 
+  async function saveCartGroupAsTemplate(wholesalerId: string) {
+    const group = groupedByWholesaler.find((g) => g.wholesalerId === wholesalerId);
+    if (!group || group.items.length === 0) return;
+    const defaultName = `${group.wholesalerName} Weekly List`;
+    const name = window.prompt("Name for this saved order list:", defaultName);
+    if (!name || !name.trim()) return;
+    try {
+      const res = await fetch("/api/shopkeeper/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wholesalerId,
+          name: name.trim(),
+          items: group.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to save list");
+      pushToast("Saved reusable order list! Access it under Saved Order Lists.", "success");
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Failed", "error");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -241,9 +266,16 @@ export default function ShopkeeperCartPage() {
                   </p>
                   <h2 className="text-lg font-bold text-slate-900">{group.wholesalerName}</h2>
                 </div>
-                <p className="text-xl font-extrabold text-[#0071e3]">
-                  {formatINR(group.subtotal)}
-                </p>
+                <div className="text-right">
+                  <p className="text-xl font-extrabold text-[#0071e3]">
+                    {formatINR(group.subtotal)}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Taxable: {formatINR(group.taxableSubtotal)}
+                    {group.gstTotal > 0 ? ` + GST ${formatINR(group.gstTotal)}` : ""}
+                    {group.savingsTotal > 0 ? ` · Bulk Saved ${formatINR(group.savingsTotal)}` : ""}
+                  </p>
+                </div>
               </div>
 
               <div className="divide-y divide-slate-100">
@@ -255,8 +287,18 @@ export default function ShopkeeperCartPage() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-slate-900">{item.name}</p>
                       <p className="text-slate-500">
-                        {item.brand} · {formatINR(item.sellingPrice)} / {item.unit} (MOQ:{" "}
-                        {item.minOrderQty})
+                        {item.brand} · {formatINR(item.effectiveUnitPrice)} / {item.unit}
+                        {item.appliedSlabMinQty ? (
+                          <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Slab {item.appliedSlabMinQty}+ Applied
+                          </span>
+                        ) : null}
+                        {item.freeQty > 0 ? (
+                          <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            +{item.freeQty} Free Bonus
+                          </span>
+                        ) : null}
+                        {Number(item.gstRate ?? 0) > 0 ? ` · +${item.gstRate}% GST` : ""}
                       </p>
                     </div>
 
@@ -274,7 +316,7 @@ export default function ShopkeeperCartPage() {
                         className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
                       />
                       <span className="sm:w-24 text-right font-bold text-slate-900 tabular-nums">
-                        {formatINR(item.sellingPrice * item.quantity)}
+                        {formatINR(item.lineTotal)}
                       </span>
                       <button
                         type="button"
@@ -407,7 +449,15 @@ export default function ShopkeeperCartPage() {
                 );
               })()}
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveCartGroupAsTemplate(group.wholesalerId)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5 text-[#0071e3]" />
+                  Save as Order Template
+                </button>
                 <button
                   type="button"
                   disabled={submittingId === group.wholesalerId}

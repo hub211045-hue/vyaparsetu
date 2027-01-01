@@ -10,27 +10,63 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const business = auth.ctx.business!;
-  const accounts = await withRls(
+  const [accounts, settlements, unpaidOrders] = await withRls(
     {
       profileId: auth.ctx.profile.id,
       businessId: business.id,
       role: "WHOLESALER",
     },
     (tx) =>
-      tx.khataAccount.findMany({
-        where: { wholesalerId: business.id },
-        include: {
-          shopkeeper: {
-            select: { id: true, businessName: true, city: true, phone: true },
+      Promise.all([
+        tx.khataAccount.findMany({
+          where: { wholesalerId: business.id },
+          include: {
+            shopkeeper: {
+              select: { id: true, businessName: true, city: true, phone: true },
+            },
+            transactions: {
+              orderBy: { createdAt: "desc" },
+              take: 25,
+            },
           },
-          transactions: {
-            orderBy: { createdAt: "desc" },
-            take: 25,
+          orderBy: { outstandingBalance: "desc" },
+        }),
+        tx.khataSettlement.findMany({
+          where: { wholesalerId: business.id },
+          include: {
+            shopkeeper: { select: { id: true, businessName: true, city: true } },
           },
-        },
-        orderBy: { outstandingBalance: "desc" },
-      })
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
+        tx.order.findMany({
+          where: {
+            wholesalerId: business.id,
+            status: { notIn: ["REJECTED", "CANCELLED"] },
+            paymentStatus: { in: ["UNPAID", "PARTIAL"] },
+          },
+          select: {
+            id: true,
+            shopkeeperId: true,
+            totalAmount: true,
+            dueDate: true,
+            createdAt: true,
+          },
+        }),
+      ])
   );
+
+  const nowMs = Date.now();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const agingBuckets = { current0to15: 0, due16to30: 0, overdue30Plus: 0, overdueOrders: 0 };
+  for (const ord of unpaidOrders) {
+    const amt = Number(ord.totalAmount);
+    const ageDays = Math.floor((nowMs - ord.createdAt.getTime()) / DAY_MS);
+    if (ord.dueDate && ord.dueDate.getTime() < nowMs) agingBuckets.overdueOrders += 1;
+    if (ageDays <= 15) agingBuckets.current0to15 += amt;
+    else if (ageDays <= 30) agingBuckets.due16to30 += amt;
+    else agingBuckets.overdue30Plus += amt;
+  }
 
   const summary = accounts.reduce(
     (acc, a) => {
@@ -42,7 +78,15 @@ export async function GET() {
     { totalBilled: 0, totalPaid: 0, outstanding: 0 }
   );
 
-  return NextResponse.json(serializeDecimals({ accounts, summary }));
+  return NextResponse.json(
+    serializeDecimals({
+      accounts,
+      settlements,
+      agingBuckets,
+      summary,
+      wholesalerUpiId: auth.ctx.business?.upiId ?? null,
+    })
+  );
 }
 
 export async function POST(req: NextRequest) {

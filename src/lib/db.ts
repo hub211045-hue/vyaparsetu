@@ -21,7 +21,7 @@ if (process.env.NODE_ENV !== "production") {
 export interface RlsContext {
   profileId: string;
   businessId?: string | null;
-  role: "ADMIN" | "WHOLESALER" | "SHOPKEEPER";
+  role: "ADMIN" | "WHOLESALER" | "SHOPKEEPER" | "SALES_REP";
 }
 
 /**

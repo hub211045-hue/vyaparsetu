@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
 import { NextRequest, NextResponse } from "next/server";
-import type { Business, Profile, UserRole } from "@prisma/client";
+import type {
+  Business,
+  Profile,
+  SalesRepresentative,
+  UserRole,
+} from "@prisma/client";
 import { apiOk, getRequestClientMeta } from "./api-response";
 import {
   attachSessionCookie,
@@ -17,6 +22,7 @@ export * from "./auth-token";
 export interface AuthenticatedContext {
   profile: Profile;
   business: Business | null;
+  salesRep: SalesRepresentative | null;
   session: SessionPayload;
 }
 
@@ -31,7 +37,14 @@ export async function getAuthenticatedContext(): Promise<AuthenticatedContext | 
   const [profile, persistedSession] = await Promise.all([
     prisma.profile.findUnique({
       where: { id: tokenPayload.sub },
-      include: { business: true },
+      include: {
+        business: true,
+        salesRepProfile: {
+          include: {
+            wholesaler: true,
+          },
+        },
+      },
     }),
     verifyPersistedSession(tokenPayload.sid, tokenPayload.sub),
   ]);
@@ -40,18 +53,25 @@ export async function getAuthenticatedContext(): Promise<AuthenticatedContext | 
     return null;
   }
 
+  const resolvedBusiness =
+    profile.business ??
+    (profile.role === "SALES_REP" && profile.salesRepProfile?.isActive
+      ? profile.salesRepProfile.wholesaler
+      : null);
+
   return {
     profile,
-    business: profile.business,
+    business: resolvedBusiness,
+    salesRep: profile.salesRepProfile ?? null,
     session: {
       sid: persistedSession.id,
       sub: profile.id,
       role: profile.role,
       email: profile.email,
       fullName: profile.fullName,
-      businessId: profile.business?.id ?? null,
-      businessName: profile.business?.businessName ?? null,
-      businessType: profile.business?.type ?? null,
+      businessId: resolvedBusiness?.id ?? null,
+      businessName: resolvedBusiness?.businessName ?? null,
+      businessType: resolvedBusiness?.type ?? null,
     },
   };
 }
@@ -103,6 +123,18 @@ export async function requireApiSession(
       ),
     };
   }
+  if (
+    ctx.profile.role === "SALES_REP" &&
+    (!ctx.salesRep || !ctx.salesRep.isActive || !ctx.business)
+  ) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Sales representative profile is inactive or unlinked" },
+        { status: 403 }
+      ),
+    };
+  }
   return { ok: true, ctx };
 }
 
@@ -115,6 +147,17 @@ export async function createAuthenticatedLoginResponse(
   business: Business | null
 ): Promise<NextResponse> {
   const clientMeta = getRequestClientMeta(req);
+  let resolvedBusiness = business;
+  if (!resolvedBusiness && profile.role === "SALES_REP") {
+    const rep = await prisma.salesRepresentative.findUnique({
+      where: { profileId: profile.id },
+      include: { wholesaler: true },
+    });
+    if (rep && rep.isActive) {
+      resolvedBusiness = rep.wholesaler;
+    }
+  }
+
   const session = await prisma.$transaction((tx) =>
     recordLoginSession(tx, {
       profileId: profile.id,
@@ -128,9 +171,9 @@ export async function createAuthenticatedLoginResponse(
     role: profile.role,
     email: profile.email,
     fullName: profile.fullName,
-    businessId: business?.id ?? null,
-    businessName: business?.businessName ?? null,
-    businessType: business?.type ?? null,
+    businessId: resolvedBusiness?.id ?? null,
+    businessName: resolvedBusiness?.businessName ?? null,
+    businessType: resolvedBusiness?.type ?? null,
   });
 
   const response = apiOk({
@@ -145,7 +188,7 @@ export async function createAuthenticatedLoginResponse(
       emailVerifiedAt: profile.emailVerifiedAt,
       phoneVerifiedAt: profile.phoneVerifiedAt,
     },
-    business,
+    business: resolvedBusiness,
     redirectTo: getHomeRouteForRole(profile.role),
   });
 

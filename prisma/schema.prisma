@@ -12,6 +12,27 @@ enum UserRole {
   ADMIN
   WHOLESALER
   SHOPKEEPER
+  SALES_REP
+}
+
+enum SettlementStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ReturnReason {
+  DAMAGED
+  EXPIRED
+  WRONG_ITEM
+  SHORT_DELIVERY
+}
+
+enum ReturnStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CREDITED
 }
 
 enum AccountStatus {
@@ -167,6 +188,11 @@ model Profile {
   passwordResetToken PasswordResetToken[]
   sessions           UserSession[]
   otpVerifications   OtpVerification[]
+  salesRepProfile    SalesRepresentative?
+  settlementRequests KhataSettlement[]    @relation("SettlementSubmittedBy")
+  settlementReviews  KhataSettlement[]    @relation("SettlementVerifiedBy")
+  returnRequests     ReturnRequest[]      @relation("ReturnRequestedBy")
+  returnResolutions  ReturnRequest[]      @relation("ReturnResolvedBy")
 
   @@index([role])
   @@index([status])
@@ -199,6 +225,8 @@ model Business {
   verifiedBy          String?            @map("verified_by")
   isActive            Boolean            @default(true) @map("is_active")
   minimumOrderValue   Decimal            @default(0) @map("minimum_order_value") @db.Decimal(12, 2)
+  upiId               String?            @map("upi_id")
+  upiDisplayName      String?            @map("upi_display_name")
   createdAt           DateTime           @default(now()) @map("created_at")
   updatedAt           DateTime           @updatedAt @map("updated_at")
 
@@ -223,6 +251,13 @@ model Business {
   shopkeeperKhata      KhataAccount[]                   @relation("ShopkeeperKhata")
   reviewsReceived      BusinessReview[]                 @relation("ReviewedBusiness")
   complaintsAgainst    Complaint[]                      @relation("ReportedBusiness")
+  inventoryBatches     InventoryBatch[]
+  wholesalerReturns    ReturnRequest[]                  @relation("WholesalerReturns")
+  shopkeeperReturns    ReturnRequest[]                  @relation("ShopkeeperReturns")
+  wholesalerSettles    KhataSettlement[]                @relation("WholesalerSettlements")
+  shopkeeperSettles    KhataSettlement[]                @relation("ShopkeeperSettlements")
+  orderTemplates       OrderTemplate[]                  @relation("ShopkeeperTemplates")
+  wholesalerTemplates  OrderTemplate[]                  @relation("WholesalerTemplates")
 
   @@index([type])
   @@index([verificationStatus])
@@ -256,9 +291,15 @@ model Product {
   description  String?
   brand        String
   imageUrl     String?  @map("image_url")
-  sellingPrice Decimal  @map("selling_price") @db.Decimal(12, 2)
-  mrp          Decimal? @db.Decimal(12, 2)
-  unit         String   @default("piece")
+  sellingPrice   Decimal  @map("selling_price") @db.Decimal(12, 2)
+  mrp            Decimal? @db.Decimal(12, 2)
+  hsnCode        String?  @map("hsn_code")
+  gstRate        Decimal  @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  barcode        String?
+  wholesaleSlabs Json?    @map("wholesale_slabs")
+  schemeBuyQty   Int?     @map("scheme_buy_qty")
+  schemeFreeQty  Int?     @map("scheme_free_qty")
+  unit           String   @default("piece")
   minOrderQty  Int      @default(1) @map("min_order_qty")
   isNewArrival Boolean  @default(false) @map("is_new_arrival")
   isActive     Boolean  @default(true) @map("is_active")
@@ -269,11 +310,13 @@ model Product {
   wholesaler      Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
   category        ProductCategory  @relation(fields: [categoryId], references: [id])
   inventory       Inventory?
+  batches         InventoryBatch[]
   orderItems      OrderItem[]
   offers          ProductOffer[]
   restockRequests RestockRequest[]
 
   @@unique([wholesalerId, sku])
+  @@index([wholesalerId, barcode])
   @@index([wholesalerId, isActive])
   @@index([categoryId])
   @@index([isNewArrival])
@@ -290,11 +333,37 @@ model Inventory {
   lastRestockedAt   DateTime? @map("last_restocked_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  wholesaler Business @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  product    Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  wholesaler Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  batches    InventoryBatch[]
 
   @@index([wholesalerId])
   @@map("inventory")
+}
+
+model InventoryBatch {
+  id                String    @id @default(cuid())
+  inventoryId       String    @map("inventory_id")
+  productId         String    @map("product_id")
+  wholesalerId      String    @map("wholesaler_id")
+  batchNumber       String    @map("batch_number")
+  mfgDate           DateTime? @map("mfg_date")
+  expiryDate        DateTime? @map("expiry_date")
+  quantityTotal     Int       @map("quantity_total")
+  quantityRemaining Int       @map("quantity_remaining")
+  notes             String?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  inventory  Inventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  wholesaler Business  @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, batchNumber])
+  @@index([inventoryId])
+  @@index([wholesalerId, expiryDate])
+  @@index([productId, expiryDate])
+  @@map("inventory_batches")
 }
 
 model ShopkeeperWholesalerConnection {
@@ -327,9 +396,21 @@ model Order {
   status                OrderStatus   @default(PENDING)
   subtotal              Decimal       @db.Decimal(12, 2)
   discountTotal         Decimal       @default(0) @map("discount_total") @db.Decimal(12, 2)
+  taxableSubtotal       Decimal       @default(0) @map("taxable_subtotal") @db.Decimal(12, 2)
+  cgstTotal             Decimal       @default(0) @map("cgst_total") @db.Decimal(12, 2)
+  sgstTotal             Decimal       @default(0) @map("sgst_total") @db.Decimal(12, 2)
+  igstTotal             Decimal       @default(0) @map("igst_total") @db.Decimal(12, 2)
+  taxTotal              Decimal       @default(0) @map("tax_total") @db.Decimal(12, 2)
   totalAmount           Decimal       @map("total_amount") @db.Decimal(12, 2)
   paymentMethod         PaymentMethod @default(CREDIT) @map("payment_method")
   paymentStatus         PaymentStatus @default(UNPAID) @map("payment_status")
+  paymentReference      String?       @map("payment_reference")
+  dueDate               DateTime?     @map("due_date")
+  deliveryOtpEnc        String?       @map("delivery_otp_enc")
+  deliveryOtpHash       String?       @map("delivery_otp_hash")
+  deliveryOtpVerifiedAt DateTime?     @map("delivery_otp_verified_at")
+  deliveryProofUrl      String?       @map("delivery_proof_url")
+  deliveredByProfileId  String?       @map("delivered_by_profile_id")
   notes                 String?
   rejectionReason       String?       @map("rejection_reason")
   deliveryAddress       String?       @map("delivery_address")
@@ -352,6 +433,7 @@ model Order {
   items             OrderItem[]
   khataTransactions KhataTransaction[]
   trackingEvents    OrderTrackingEvent[]
+  returnRequests    ReturnRequest[]
 
   @@index([wholesalerId, status, createdAt])
   @@index([shopkeeperId, status, createdAt])
@@ -365,9 +447,14 @@ model OrderItem {
   productId   String? @map("product_id")
   productName String  @map("product_name")
   unit        String
-  quantity    Int
-  unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
-  lineTotal   Decimal @map("line_total") @db.Decimal(12, 2)
+  quantity      Int
+  freeQty       Int     @default(0) @map("free_qty")
+  unitPrice     Decimal @map("unit_price") @db.Decimal(12, 2)
+  hsnCode       String? @map("hsn_code")
+  gstRate       Decimal @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  taxableAmount Decimal @default(0) @map("taxable_amount") @db.Decimal(12, 2)
+  gstAmount     Decimal @default(0) @map("gst_amount") @db.Decimal(12, 2)
+  lineTotal     Decimal @map("line_total") @db.Decimal(12, 2)
 
   order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -469,6 +556,7 @@ model RestockRequest {
 model SalesRepresentative {
   id           String   @id @default(cuid())
   wholesalerId String   @map("wholesaler_id")
+  profileId    String?  @unique @map("profile_id")
   fullName     String   @map("full_name")
   phone        String
   email        String?
@@ -479,6 +567,7 @@ model SalesRepresentative {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   wholesaler  Business         @relation(fields: [wholesalerId], references: [id], onDelete: Cascade)
+  profile     Profile?         @relation(fields: [profileId], references: [id], onDelete: SetNull)
   assignments ShopAssignment[]
   visits      ShopVisit[]
   orders      Order[]
@@ -516,9 +605,14 @@ model ShopVisit {
   status           VisitStatus @default(COMPLETED)
   purpose          String
   notes            String?
-  followUpDate     DateTime?   @map("follow_up_date")
-  collectedOrderId String?     @map("collected_order_id")
-  createdAt        DateTime    @default(now()) @map("created_at")
+  followUpDate     DateTime?      @map("follow_up_date")
+  collectedOrderId String?        @map("collected_order_id")
+  visitLatitude    Float?         @map("visit_latitude")
+  visitLongitude   Float?         @map("visit_longitude")
+  distanceMeters   Int?           @map("distance_meters")
+  collectionAmount Decimal?       @map("collection_amount") @db.Decimal(12, 2)
+  collectionMode   PaymentMethod? @map("collection_mode")
+  createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime    @updatedAt @map("updated_at")
 
   wholesaler Business            @relation("WholesalerVisits", fields: [wholesalerId], references: [id], onDelete: Cascade)
@@ -537,6 +631,9 @@ model KhataAccount {
   outstandingBalance Decimal   @default(0) @map("outstanding_balance") @db.Decimal(12, 2)
   totalBilled        Decimal   @default(0) @map("total_billed") @db.Decimal(12, 2)
   totalPaid          Decimal   @default(0) @map("total_paid") @db.Decimal(12, 2)
+  creditLimit        Decimal?  @map("credit_limit") @db.Decimal(12, 2)
+  paymentTermsDays   Int       @default(15) @map("payment_terms_days")
+  lastReminderSentAt DateTime? @map("last_reminder_sent_at")
   lastTransactionAt  DateTime? @map("last_transaction_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -544,11 +641,93 @@ model KhataAccount {
   wholesaler   Business           @relation("WholesalerKhata", fields: [wholesalerId], references: [id], onDelete: Cascade)
   shopkeeper   Business           @relation("ShopkeeperKhata", fields: [shopkeeperId], references: [id], onDelete: Cascade)
   transactions KhataTransaction[]
+  settlements  KhataSettlement[]
 
   @@unique([wholesalerId, shopkeeperId])
   @@index([wholesalerId])
   @@index([shopkeeperId])
   @@map("khata_accounts")
+}
+
+model KhataSettlement {
+  id                   String           @id @default(cuid())
+  settlementNumber     String           @unique @map("settlement_number")
+  khataAccountId       String           @map("khata_account_id")
+  wholesalerId         String           @map("wholesaler_id")
+  shopkeeperId         String           @map("shopkeeper_id")
+  amount               Decimal          @db.Decimal(12, 2)
+  paymentMode          PaymentMethod    @default(UPI) @map("payment_mode")
+  utrReference         String           @map("utr_reference")
+  notes                String?
+  proofUrl             String?          @map("proof_url")
+  status               SettlementStatus @default(PENDING)
+  submittedByProfileId String           @map("submitted_by_profile_id")
+  verifiedByProfileId  String?          @map("verified_by_profile_id")
+  verifiedAt           DateTime?        @map("verified_at")
+  rejectionReason      String?          @map("rejection_reason")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  khataAccount KhataAccount @relation(fields: [khataAccountId], references: [id], onDelete: Cascade)
+  wholesaler   Business     @relation("WholesalerSettlements", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  shopkeeper   Business     @relation("ShopkeeperSettlements", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+  submittedBy  Profile      @relation("SettlementSubmittedBy", fields: [submittedByProfileId], references: [id])
+  verifiedBy   Profile?     @relation("SettlementVerifiedBy", fields: [verifiedByProfileId], references: [id])
+
+  @@index([khataAccountId, status])
+  @@index([wholesalerId, status])
+  @@index([shopkeeperId, status])
+  @@map("khata_settlements")
+}
+
+model ReturnRequest {
+  id                   String       @id @default(cuid())
+  returnNumber         String       @unique @map("return_number")
+  creditNoteNumber     String?      @unique @map("credit_note_number")
+  orderId              String       @map("order_id")
+  wholesalerId         String       @map("wholesaler_id")
+  shopkeeperId         String       @map("shopkeeper_id")
+  reason               ReturnReason
+  notes                String?
+  evidenceUrl          String?      @map("evidence_url")
+  items                Json
+  creditAmount         Decimal      @map("credit_amount") @db.Decimal(12, 2)
+  status               ReturnStatus @default(PENDING)
+  wholesalerNote       String?      @map("wholesaler_note")
+  requestedByProfileId String       @map("requested_by_profile_id")
+  resolvedByProfileId  String?      @map("resolved_by_profile_id")
+  resolvedAt           DateTime?    @map("resolved_at")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  wholesaler  Business @relation("WholesalerReturns", fields: [wholesalerId], references: [id], onDelete: Cascade)
+  shopkeeper  Business @relation("ShopkeeperReturns", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+  requestedBy Profile  @relation("ReturnRequestedBy", fields: [requestedByProfileId], references: [id])
+  resolvedBy  Profile? @relation("ReturnResolvedBy", fields: [resolvedByProfileId], references: [id])
+
+  @@index([orderId])
+  @@index([wholesalerId, status])
+  @@index([shopkeeperId, status])
+  @@map("return_requests")
+}
+
+model OrderTemplate {
+  id           String    @id @default(cuid())
+  shopkeeperId String    @map("shopkeeper_id")
+  wholesalerId String    @map("wholesaler_id")
+  name         String
+  items        Json
+  lastUsedAt   DateTime? @map("last_used_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  shopkeeper Business @relation("ShopkeeperTemplates", fields: [shopkeeperId], references: [id], onDelete: Cascade)
+  wholesaler Business @relation("WholesalerTemplates", fields: [wholesalerId], references: [id], onDelete: Cascade)
+
+  @@index([shopkeeperId])
+  @@index([wholesalerId])
+  @@map("order_templates")
 }
 
 model KhataTransaction {

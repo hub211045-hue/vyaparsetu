@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { OrderStatus } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { createOrderWorkflow, ORDER_SELECT_FULL } from "@/lib/business-ops";
+import {
+  createOrderWorkflow,
+  ORDER_SELECT_FULL,
+  sanitizeOrderForRole,
+} from "@/lib/business-ops";
 import { prisma } from "@/lib/db";
 import { serializeDecimals } from "@/lib/utils";
 import { createOrderSchema, parseBody } from "@/lib/validators";
@@ -25,7 +29,12 @@ export async function GET(req: NextRequest) {
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json(serializeDecimals({ orders }));
+  return NextResponse.json(
+    serializeDecimals({
+      orders: orders.map((o) => sanitizeOrderForRole(o, "SHOPKEEPER")),
+      shopkeeperState: auth.ctx.business!.state,
+    })
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -52,7 +61,10 @@ export async function POST(req: NextRequest) {
       items: d.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
     });
 
-    return NextResponse.json(serializeDecimals({ order }), { status: 201 });
+    return NextResponse.json(
+      serializeDecimals({ order: sanitizeOrderForRole(order, "SHOPKEEPER") }),
+      { status: 201 }
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Failed to place order";
     const status = msg.includes("authorized") || msg.includes("accepted connection") ? 403 : 400;

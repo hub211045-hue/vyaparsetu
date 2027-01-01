@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
-import { ORDER_SELECT_FULL } from "@/lib/business-ops";
+import { ORDER_SELECT_FULL, sanitizeOrderForRole } from "@/lib/business-ops";
 import { prisma, withRls } from "@/lib/db";
+import { computeSmartRestockPredictions } from "@/lib/services/ai-assist.service";
 import { serializeDecimals } from "@/lib/utils";
 
 export async function GET() {
@@ -34,6 +35,8 @@ export async function GET() {
         recentOrders,
         latestArrivals,
         activeOffers,
+        orderHistorySamples,
+        openReturnsCount,
       ] = await Promise.all([
         tx.order.count({ where: { shopkeeperId: business.id } }),
         tx.order.count({
@@ -109,7 +112,36 @@ export async function GET() {
           orderBy: { createdAt: "desc" },
           take: 4,
         }),
+        tx.orderItem.findMany({
+          where: {
+            productId: { not: null },
+            order: {
+              shopkeeperId: business.id,
+              status: { notIn: ["REJECTED", "CANCELLED"] },
+            },
+          },
+          select: {
+            productId: true,
+            productName: true,
+            quantity: true,
+            order: { select: { createdAt: true } },
+          },
+          orderBy: { order: { createdAt: "desc" } },
+          take: 150,
+        }),
+        tx.returnRequest.count({
+          where: { shopkeeperId: business.id, status: "PENDING" },
+        }),
       ]);
+
+      const smartRestocks = computeSmartRestockPredictions(
+        orderHistorySamples.map((s) => ({
+          productId: s.productId,
+          productName: s.productName,
+          quantity: s.quantity,
+          createdAt: s.order.createdAt,
+        }))
+      );
 
       return {
         business,
@@ -121,13 +153,15 @@ export async function GET() {
           newArrivalsCount,
           pendingOffersCount,
           openRestockCount,
+          openReturnsCount,
           totalSpend: Number(spendAgg._sum.totalAmount ?? 0),
           outstandingPayable: Number(khataAgg._sum.outstandingBalance ?? 0),
           totalPaid: Number(khataAgg._sum.totalPaid ?? 0),
         },
-        recentOrders,
+        recentOrders: recentOrders.map((o) => sanitizeOrderForRole(o, "SHOPKEEPER")),
         latestArrivals,
         activeOffers,
+        smartRestocks,
       };
     }
   );

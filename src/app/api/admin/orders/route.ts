@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { OrderStatus } from "@prisma/client";
 import { requireApiSession } from "@/lib/auth";
-import { ORDER_SELECT_FULL } from "@/lib/business-ops";
+import { ORDER_SELECT_FULL, sanitizeOrderForRole } from "@/lib/business-ops";
 import { prisma } from "@/lib/db";
 import { serializeDecimals } from "@/lib/utils";
 
@@ -29,5 +29,10 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  return NextResponse.json(serializeDecimals({ orders, statusAgg }));
+  return NextResponse.json(
+    serializeDecimals({
+      orders: orders.map((o) => sanitizeOrderForRole(o, "ADMIN")),
+      statusAgg,
+    })
+  );
 }

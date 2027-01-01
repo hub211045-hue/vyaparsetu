@@ -58,6 +58,15 @@ interface ShopOverview {
       wholesaler: { businessName: string };
     };
   }>;
+  smartRestocks?: Array<{
+    productId: string;
+    productName: string;
+    avgOrderQty: number;
+    avgCycleDays: number;
+    daysSinceLastOrder: number;
+    urgencyScore: number;
+    reason: string;
+  }>;
 }
 
 export default function ShopkeeperDashboardPage() {
@@ -238,6 +247,46 @@ export default function ShopkeeperDashboardPage() {
                 </div>
               ))}
             </div>
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">AI Smart Restock Advisor</h2>
+              <Link
+                href="/shopkeeper/catalogue"
+                className="text-xs font-semibold text-[#0071e3] hover:underline"
+              >
+                Reorder SKUs
+              </Link>
+            </div>
+            {(!data.smartRestocks || data.smartRestocks.length === 0) ? (
+              <p className="text-xs text-slate-500">
+                Predictions appear once you build repeat order cadence across SKUs.
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {data.smartRestocks.slice(0, 4).map((sr) => (
+                  <div
+                    key={sr.productId}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">{sr.productName}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{sr.reason}</p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                        sr.urgencyScore >= 70
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      Avg {sr.avgOrderQty} qty
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card className="p-5 space-y-3">

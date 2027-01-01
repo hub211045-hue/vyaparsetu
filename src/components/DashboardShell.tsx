@@ -27,6 +27,9 @@ import {
   CheckCircle2,
   Clock,
   Building2,
+  Layers,
+  Undo2,
+  BookmarkCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCart } from "./CartProvider";
@@ -56,12 +59,15 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   shield: ShieldCheck,
   tags: Tags,
   building: Building2,
+  batches: Layers,
+  returns: Undo2,
+  templates: BookmarkCheck,
 };
 
 export interface ShellUserInfo {
   fullName: string;
   email: string;
-  role: "ADMIN" | "WHOLESALER" | "SHOPKEEPER";
+  role: "ADMIN" | "WHOLESALER" | "SHOPKEEPER" | "SALES_REP";
   businessName?: string | null;
   verificationStatus?: string | null;
   city?: string | null;
@@ -88,7 +94,12 @@ export function DashboardShell({
       ? "Wholesaler Portal"
       : user.role === "SHOPKEEPER"
         ? "Shopkeeper Portal"
-        : "Platform Admin";
+        : user.role === "SALES_REP"
+          ? "Field Sales Rep"
+          : "Platform Admin";
+
+  const roleHomePath =
+    user.role === "SALES_REP" ? "/sales-rep" : `/${user.role.toLowerCase()}`;
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -101,7 +112,7 @@ export function DashboardShell({
     <div className="flex h-full flex-col justify-between bg-[#ececef]/90 backdrop-blur-2xl border-r border-black/[0.08]">
       <div>
         <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06]">
-          <Link href={`/${user.role.toLowerCase()}`} className="flex items-center gap-2.5">
+          <Link href={roleHomePath} className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-gradient-to-b from-[#2f95ff] to-[#0066cc] text-white font-bold text-sm shadow-[0_2px_8px_rgba(0,113,227,0.3)]">
               VS
             </div>
@@ -154,6 +165,7 @@ export function DashboardShell({
             const isExactRoot =
               item.href === "/wholesaler" ||
               item.href === "/shopkeeper" ||
+              item.href === "/sales-rep" ||
               item.href === "/admin";
             const active = isExactRoot
               ? pathname === item.href
@@ -278,7 +290,7 @@ export function DashboardShell({
               </Link>
             )}
             <Link
-              href={`/${user.role.toLowerCase()}/notifications`}
+              href={`${roleHomePath}/notifications`}
               prefetch={false}
               className="relative rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
               aria-label="Notifications"

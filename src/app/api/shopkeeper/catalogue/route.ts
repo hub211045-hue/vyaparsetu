@@ -11,6 +11,7 @@ export async function GET(req: NextRequest) {
   const wholesalerId = req.nextUrl.searchParams.get("wholesalerId")?.trim() || "";
   const categoryId = req.nextUrl.searchParams.get("categoryId")?.trim() || "";
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
+  const barcode = req.nextUrl.searchParams.get("barcode")?.trim() || "";
   const newArrivals = req.nextUrl.searchParams.get("newArrivals") === "true";
 
   const connections = await prisma.shopkeeperWholesalerConnection.findMany({
@@ -55,9 +56,12 @@ export async function GET(req: NextRequest) {
                   { name: { contains: q, mode: "insensitive" } },
                   { brand: { contains: q, mode: "insensitive" } },
                   { description: { contains: q, mode: "insensitive" } },
+                  { barcode: { contains: q, mode: "insensitive" } },
+                  { sku: { contains: q, mode: "insensitive" } },
                 ],
               }
             : {}),
+          ...(barcode ? { barcode: { equals: barcode, mode: "insensitive" } } : {}),
         },
         include: {
           category: { select: { id: true, name: true, slug: true } },

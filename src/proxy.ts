@@ -17,6 +17,7 @@ export async function proxy(request: NextRequest) {
   const isProtected =
     pathname.startsWith("/wholesaler") ||
     pathname.startsWith("/shopkeeper") ||
+    pathname.startsWith("/sales-rep") ||
     pathname.startsWith("/admin");
 
   if (isProtected && !session) {
@@ -36,6 +37,9 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith("/shopkeeper") && session.role !== "SHOPKEEPER") {
       return NextResponse.redirect(new URL(getHomeRouteForRole(session.role), request.url));
     }
+    if (pathname.startsWith("/sales-rep") && session.role !== "SALES_REP") {
+      return NextResponse.redirect(new URL(getHomeRouteForRole(session.role), request.url));
+    }
     if (pathname.startsWith("/admin") && session.role !== "ADMIN") {
       return NextResponse.redirect(new URL(getHomeRouteForRole(session.role), request.url));
     }
@@ -48,6 +52,7 @@ export const config = {
   matcher: [
     "/wholesaler/:path*",
     "/shopkeeper/:path*",
+    "/sales-rep/:path*",
     "/retailer/:path*",
     "/admin/:path*",
     "/login",

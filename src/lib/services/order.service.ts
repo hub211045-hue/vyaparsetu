@@ -8,9 +8,18 @@ import { prisma } from "../db";
 import { createNotification } from "../notifications";
 import { generateCode } from "../utils";
 import {
+  decryptDeliveryOtp,
+  generateEncryptedDeliveryOtp,
+  verifyDeliveryOtp,
+} from "./delivery-otp.service";
+import { computeGstForLine, computeOrderTaxSummary } from "./gst.service";
+import {
+  assertCreditLimitAllowed,
+  computeDueDateForOrder,
   debitKhataForOrder,
   reverseKhataForCancelledOrder,
 } from "./khata.service";
+import { calculateEffectivePricing } from "./pricing.service";
 
 export const ORDER_SELECT_FULL = {
   wholesaler: {
@@ -63,6 +72,9 @@ export const ORDER_SELECT_FULL = {
           id: true,
           brand: true,
           sku: true,
+          barcode: true,
+          hsnCode: true,
+          gstRate: true,
           imageUrl: true,
         },
       },
@@ -70,6 +82,18 @@ export const ORDER_SELECT_FULL = {
   },
   trackingEvents: {
     orderBy: { createdAt: "asc" as const },
+  },
+  returnRequests: {
+    orderBy: { createdAt: "desc" as const },
+    select: {
+      id: true,
+      returnNumber: true,
+      creditNoteNumber: true,
+      reason: true,
+      creditAmount: true,
+      status: true,
+      createdAt: true,
+    },
   },
 } as const;
 
@@ -88,7 +112,12 @@ interface ResolvedOrderLine {
   productName: string;
   unit: string;
   quantity: number;
+  freeQty: number;
   unitPrice: number;
+  hsnCode: string | null;
+  gstRate: number;
+  taxableAmount: number;
+  gstAmount: number;
   lineTotal: number;
 }
 
@@ -138,7 +167,35 @@ function roundCurrency(value: number): number {
 }
 
 /**
- * Validates requested order line items, checks MOQ and inventory, and decrements reserved stock atomically.
+ * Deducts inventory quantity across FEFO batches (earliest expiry date first) if batch rows exist.
+ */
+async function deductFefoBatches(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  qtyNeeded: number
+): Promise<void> {
+  if (qtyNeeded <= 0) return;
+  const batches = await tx.inventoryBatch.findMany({
+    where: { productId, quantityRemaining: { gt: 0 } },
+    orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+  });
+  let remaining = qtyNeeded;
+  for (const batch of batches) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, batch.quantityRemaining);
+    if (take > 0) {
+      await tx.inventoryBatch.update({
+        where: { id: batch.id },
+        data: { quantityRemaining: { decrement: take } },
+      });
+      remaining -= take;
+    }
+  }
+}
+
+/**
+ * Validates requested order line items, resolves slab pricing + Buy-X-Get-Y schemes + GST,
+ * checks MOQ and inventory, and decrements reserved stock (including FEFO batches) atomically.
  */
 async function resolveAndReserveOrderLines(
   tx: Prisma.TransactionClient,
@@ -170,27 +227,49 @@ async function resolveAndReserveOrderLines(
         );
       }
 
-      const available = prod.inventory?.quantityAvailable ?? 0;
-      const isInvAvailable = prod.inventory?.isAvailable ?? false;
-      if (!spec.bypassStockCheck && (!isInvAvailable || available < spec.quantity)) {
-        throw new Error(
-          `Insufficient stock for ${prod.name}. Available: ${available} ${prod.unit}`
-        );
-      }
+      const pricing = calculateEffectivePricing({
+        basePrice: Number(prod.sellingPrice),
+        mrp: prod.mrp ? Number(prod.mrp) : null,
+        quantity: spec.quantity,
+        wholesaleSlabs: prod.wholesaleSlabs,
+        schemeBuyQty: prod.schemeBuyQty,
+        schemeFreeQty: prod.schemeFreeQty,
+      });
 
       const unitPrice =
         spec.overrideUnitPrice !== undefined
           ? Number(spec.overrideUnitPrice)
-          : Number(prod.sellingPrice);
-      const lineTotal = roundCurrency(unitPrice * spec.quantity);
+          : pricing.unitPrice;
+      const freeQty = spec.overrideUnitPrice !== undefined ? 0 : pricing.freeQty;
+      const totalStockNeeded = spec.quantity + freeQty;
+
+      const available = prod.inventory?.quantityAvailable ?? 0;
+      const isInvAvailable = prod.inventory?.isAvailable ?? false;
+      if (!spec.bypassStockCheck && (!isInvAvailable || available < totalStockNeeded)) {
+        throw new Error(
+          `Insufficient stock for ${prod.name}. Need ${totalStockNeeded} (incl. ${freeQty} scheme free) ${prod.unit}; available: ${available}`
+        );
+      }
+
+      const gstCalc = computeGstForLine({
+        unitPrice,
+        quantity: spec.quantity,
+        gstRate: Number(prod.gstRate ?? 0),
+        hsnCode: prod.hsnCode,
+      });
 
       resolvedItems.push({
         productId: prod.id,
         productName: prod.name,
         unit: prod.unit,
         quantity: spec.quantity,
+        freeQty,
         unitPrice,
-        lineTotal,
+        hsnCode: prod.hsnCode ?? null,
+        gstRate: gstCalc.gstRate,
+        taxableAmount: gstCalc.taxableAmount,
+        gstAmount: gstCalc.gstAmount,
+        lineTotal: gstCalc.lineTotal,
       });
 
       if (!spec.bypassStockCheck) {
@@ -198,10 +277,10 @@ async function resolveAndReserveOrderLines(
           where: {
             productId: prod.id,
             isAvailable: true,
-            quantityAvailable: { gte: spec.quantity },
+            quantityAvailable: { gte: totalStockNeeded },
           },
           data: {
-            quantityAvailable: { decrement: spec.quantity },
+            quantityAvailable: { decrement: totalStockNeeded },
           },
         });
         if (reserved.count === 0) {
@@ -209,6 +288,7 @@ async function resolveAndReserveOrderLines(
             `Insufficient stock for ${prod.name}. Available: ${available} ${prod.unit}`
           );
         }
+        await deductFefoBatches(tx, prod.id, totalStockNeeded);
         const remaining = await tx.inventory.findUnique({
           where: { productId: prod.id },
           select: { quantityAvailable: true },
@@ -220,7 +300,7 @@ async function resolveAndReserveOrderLines(
           });
         }
       } else if (prod.inventory) {
-        const deduct = Math.min(available, spec.quantity);
+        const deduct = Math.min(available, totalStockNeeded);
         if (deduct > 0) {
           await tx.inventory.updateMany({
             where: {
@@ -231,6 +311,7 @@ async function resolveAndReserveOrderLines(
               quantityAvailable: { decrement: deduct },
             },
           });
+          await deductFefoBatches(tx, prod.id, deduct);
           if (available - deduct <= 0) {
             await tx.inventory.update({
               where: { productId: prod.id },
@@ -244,13 +325,19 @@ async function resolveAndReserveOrderLines(
 
     if (spec.productName && spec.overrideUnitPrice !== undefined) {
       const unitPrice = Number(spec.overrideUnitPrice);
+      const lineTotal = roundCurrency(unitPrice * spec.quantity);
       resolvedItems.push({
         productId: null,
         productName: spec.productName,
         unit: spec.unit || "piece",
         quantity: spec.quantity,
+        freeQty: 0,
         unitPrice,
-        lineTotal: roundCurrency(unitPrice * spec.quantity),
+        hsnCode: null,
+        gstRate: 0,
+        taxableAmount: lineTotal,
+        gstAmount: 0,
+        lineTotal,
       });
       continue;
     }
@@ -315,9 +402,27 @@ export async function createOrderWorkflowInTx(
   }
 
   const resolvedItems = await resolveAndReserveOrderLines(tx, wholesalerId, items);
-  const totalAmount = roundCurrency(
-    resolvedItems.reduce((acc, item) => acc + item.lineTotal, 0)
-  );
+  const taxSummary = computeOrderTaxSummary({
+    wholesalerState: wholesaler.state,
+    shopkeeperState: shopkeeper.state,
+    lines: resolvedItems.map((i) =>
+      computeGstForLine({
+        unitPrice: i.unitPrice,
+        quantity: i.quantity,
+        gstRate: i.gstRate,
+        hsnCode: i.hsnCode,
+      })
+    ),
+  });
+  const totalAmount = taxSummary.grandTotal;
+  const { paymentTermsDays } = await assertCreditLimitAllowed(tx, {
+    wholesalerId,
+    shopkeeperId,
+    newOrderAmount: totalAmount,
+    paymentMethod,
+  });
+  const dueDate = computeDueDateForOrder(paymentMethod, paymentTermsDays);
+
   const resolvedAddress =
     deliveryAddress ||
     `${shopkeeper.address}, ${shopkeeper.city}, ${shopkeeper.state} - ${shopkeeper.pincode}`;
@@ -333,11 +438,17 @@ export async function createOrderWorkflowInTx(
       salesRepId: salesRepId ?? null,
       source,
       status: "PENDING",
-      subtotal: totalAmount,
+      subtotal: taxSummary.taxableSubtotal,
       discountTotal: 0,
+      taxableSubtotal: taxSummary.taxableSubtotal,
+      cgstTotal: taxSummary.cgstTotal,
+      sgstTotal: taxSummary.sgstTotal,
+      igstTotal: taxSummary.igstTotal,
+      taxTotal: taxSummary.taxTotal,
       totalAmount,
       paymentMethod,
       paymentStatus: "UNPAID",
+      dueDate,
       notes: notes ?? null,
       deliveryAddress: resolvedAddress,
       trackingNumber,
@@ -404,16 +515,29 @@ function buildOrderPatchPayload(
     driverPhone?: string;
     estimatedDeliveryDate?: string;
     deliveryNote?: string;
+    deliveryProofUrl?: string;
+    actorProfileId?: string;
   },
-  now: Date
+  now: Date,
+  otpBundle?: { otpHash: string; otpEnc: string }
 ): Record<string, unknown> {
   const updateData: Record<string, unknown> = {};
 
   if (params.nextStatus && params.nextStatus !== existingStatus) {
     updateData.status = params.nextStatus;
     if (params.nextStatus === "ACCEPTED") updateData.acceptedAt = now;
-    if (params.nextStatus === "DISPATCHED") updateData.dispatchedAt = now;
-    if (params.nextStatus === "DELIVERED") updateData.deliveredAt = now;
+    if (params.nextStatus === "DISPATCHED") {
+      updateData.dispatchedAt = now;
+      if (otpBundle) {
+        updateData.deliveryOtpHash = otpBundle.otpHash;
+        updateData.deliveryOtpEnc = otpBundle.otpEnc;
+      }
+    }
+    if (params.nextStatus === "DELIVERED") {
+      updateData.deliveredAt = now;
+      updateData.deliveryOtpVerifiedAt = now;
+      if (params.actorProfileId) updateData.deliveredByProfileId = params.actorProfileId;
+    }
     if (params.nextStatus === "CANCELLED" || params.nextStatus === "REJECTED") {
       updateData.cancelledAt = now;
     }
@@ -446,12 +570,33 @@ function buildOrderPatchPayload(
   if (params.deliveryNote !== undefined) {
     updateData.deliveryNote = params.deliveryNote;
   }
+  if (params.deliveryProofUrl !== undefined) {
+    updateData.deliveryProofUrl = params.deliveryProofUrl;
+  }
 
   return updateData;
 }
 
+export function sanitizeOrderForRole<T extends Record<string, unknown>>(
+  order: T,
+  viewerRole: "SHOPKEEPER" | "WHOLESALER" | "ADMIN" | "SALES_REP"
+) {
+  const { deliveryOtpEnc, deliveryOtpHash, ...rest } = order;
+  const deliveryOtpRequired = Boolean(deliveryOtpHash);
+  const deliveryOtp =
+    viewerRole === "SHOPKEEPER" && rest.status === "DISPATCHED"
+      ? decryptDeliveryOtp(typeof deliveryOtpEnc === "string" ? deliveryOtpEnc : null)
+      : null;
+  return {
+    ...rest,
+    deliveryOtpRequired,
+    ...(viewerRole === "SHOPKEEPER" ? { deliveryOtp } : {}),
+  };
+}
+
 /**
- * Applies a validated order lifecycle transition, updates dispatch details, restores stock/Khata on cancellation, and notifies the counterparty.
+ * Applies a validated order lifecycle transition, enforces Delivery OTP verification on handover,
+ * updates dispatch details, restores stock/Khata on cancellation, and notifies the counterparty.
  */
 export async function transitionOrderStatus(params: {
   orderId: string;
@@ -465,6 +610,8 @@ export async function transitionOrderStatus(params: {
   driverPhone?: string;
   estimatedDeliveryDate?: string;
   deliveryNote?: string;
+  deliveryOtp?: string;
+  deliveryProofUrl?: string;
   location?: string;
   actorProfileId: string;
 }) {
@@ -494,14 +641,27 @@ export async function transitionOrderStatus(params: {
           `Cannot transition order from ${existing.status} to ${nextStatus}`
         );
       }
+      if (nextStatus === "DELIVERED" && existing.deliveryOtpHash) {
+        if (!params.deliveryOtp || !verifyDeliveryOtp(existing.id, existing.deliveryOtpHash, params.deliveryOtp)) {
+          throw new Error(
+            "Valid 4-digit Delivery Confirmation OTP from shopkeeper is required to complete delivery"
+          );
+        }
+      }
     }
 
     const now = new Date();
+    const otpBundle =
+      nextStatus === "DISPATCHED" && existing.status !== "DISPATCHED"
+        ? generateEncryptedDeliveryOtp(existing.id)
+        : undefined;
+
     const updateData = buildOrderPatchPayload(
       existing.status,
       existing.trackingNumber,
-      params,
-      now
+      { ...params, actorProfileId },
+      now,
+      otpBundle
     );
 
     const updatedOrder = await tx.order.updateMany({
@@ -528,6 +688,9 @@ export async function transitionOrderStatus(params: {
           `Carrier: ${params.transporterName || "Local Dispatch"}${params.vehicleNumber ? ` (${params.vehicleNumber})` : ""}`
         );
       }
+      if (nextStatus === "DELIVERED" && existing.deliveryOtpHash) {
+        descParts.push("Delivery OTP verified at shop counter.");
+      }
 
       await tx.orderTrackingEvent.create({
         data: {
@@ -545,7 +708,7 @@ export async function transitionOrderStatus(params: {
             await tx.inventory.updateMany({
               where: { productId: item.productId },
               data: {
-                quantityAvailable: { increment: item.quantity },
+                quantityAvailable: { increment: item.quantity + (item.freeQty || 0) },
                 isAvailable: true,
               },
             });
@@ -565,7 +728,11 @@ export async function transitionOrderStatus(params: {
         });
       }
 
-      const notifyShopkeeper = actorProfileId === existing.wholesaler.ownerProfileId;
+      const notifyShopkeeper = actorProfileId !== existing.shopkeeper.ownerProfileId;
+      const otpNotice =
+        otpBundle && notifyShopkeeper
+          ? ` Share Delivery OTP ${otpBundle.otp} at counter handover.`
+          : "";
       await createNotification(
         {
           recipientProfileId: notifyShopkeeper
@@ -574,9 +741,9 @@ export async function transitionOrderStatus(params: {
           type: "ORDER_STATUS",
           title: `Order ${existing.orderNumber}: ${nextStatus}`,
           message:
-            params.deliveryNote ||
-            params.rejectionReason ||
-            `${meta.title} (${existing.wholesaler.businessName}).`,
+            (params.deliveryNote ||
+              params.rejectionReason ||
+              `${meta.title} (${existing.wholesaler.businessName}).`) + otpNotice,
           linkUrl: notifyShopkeeper ? "/shopkeeper/orders" : "/wholesaler/orders",
           relatedEntityType: "Order",
           relatedEntityId: existing.id,

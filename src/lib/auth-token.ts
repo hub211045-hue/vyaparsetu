@@ -162,7 +162,12 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
     if (!payload.sub || !sid || typeof payload.role !== "string") return null;
 
     const role = payload.role as UserRole;
-    if (role !== "ADMIN" && role !== "WHOLESALER" && role !== "SHOPKEEPER") {
+    if (
+      role !== "ADMIN" &&
+      role !== "WHOLESALER" &&
+      role !== "SHOPKEEPER" &&
+      role !== "SALES_REP"
+    ) {
       return null;
     }
 
@@ -378,5 +383,6 @@ export function clearTempAuthCookie(response: NextResponse, name: string): void 
 export function getHomeRouteForRole(role: UserRole): string {
   if (role === "ADMIN") return "/admin";
   if (role === "WHOLESALER") return "/wholesaler";
+  if (role === "SALES_REP") return "/sales-rep";
   return "/shopkeeper";
 }

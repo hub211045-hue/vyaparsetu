@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Users, Plus, MapPin, Trash2, UserPlus } from "lucide-react";
+import { Users, Plus, MapPin, Trash2, UserPlus, KeyRound, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { Card, EmptyState, LoadingState, Modal, StatusBadge } from "@/components/ui";
 
 interface SalesRep {
   id: string;
+  profileId?: string | null;
   fullName: string;
   phone: string;
   email?: string | null;
@@ -42,6 +43,10 @@ export default function WholesalerSalesRepsPage() {
   const [assignModalRepId, setAssignModalRepId] = useState<string | null>(null);
   const [assignShopId, setAssignShopId] = useState("");
   const [visitDay, setVisitDay] = useState("Monday");
+  const [portalRep, setPortalRep] = useState<SalesRep | null>(null);
+  const [portalEmail, setPortalEmail] = useState("");
+  const [portalPassword, setPortalPassword] = useState("");
+  const [savingPortal, setSavingPortal] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -128,6 +133,29 @@ export default function WholesalerSalesRepsPage() {
     }
   }
 
+  async function saveRepPortal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!portalRep) return;
+    setSavingPortal(true);
+    try {
+      const res = await fetch(`/api/wholesaler/sales-reps/${portalRep.id}/portal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: portalEmail, password: portalPassword }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to enable rep login");
+      pushToast(`Sales Rep portal credentials ready for ${portalEmail}!`, "success");
+      setPortalRep(null);
+      setPortalPassword("");
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Failed", "error");
+    } finally {
+      setSavingPortal(false);
+    }
+  }
+
   if (loading) return <LoadingState label="Loading sales representatives..." />;
 
   return (
@@ -186,9 +214,31 @@ export default function WholesalerSalesRepsPage() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
-                <span>Visits Logged: {r._count.visits}</span>
-                <span>Field Orders: {r._count.orders}</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-slate-700">
+                <div className="flex items-center gap-4">
+                  <span>Visits Logged: {r._count.visits}</span>
+                  <span>Field Orders: {r._count.orders}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {r.profileId && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Login Active
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalRep(r);
+                      setPortalEmail(r.email || "");
+                      setPortalPassword("");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0071e3] hover:bg-slate-50"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    {r.profileId ? "Reset Rep Login" : "Enable App Login"}
+                  </button>
+                </div>
               </div>
 
               <div className="border-t border-slate-100 pt-3 space-y-2">
@@ -360,6 +410,59 @@ export default function WholesalerSalesRepsPage() {
               className="rounded-xl bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white"
             >
               Assign Store
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(portalRep)}
+        onClose={() => setPortalRep(null)}
+        title={`Field Rep App Login · ${portalRep?.fullName ?? ""}`}
+        subtitle="Creates or updates dedicated Field Sales Rep credentials (/sales-rep) scoped strictly to your shops"
+      >
+        <form onSubmit={saveRepPortal} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Rep Login Email *
+            </label>
+            <input
+              type="email"
+              required
+              value={portalEmail}
+              onChange={(e) => setPortalEmail(e.target.value)}
+              placeholder="rep@company.com"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Set / Reset Password * (min 6 chars)
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={portalPassword}
+              onChange={(e) => setPortalPassword(e.target.value)}
+              placeholder="Temporary or assigned password"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPortalRep(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingPortal}
+              className="rounded-xl bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#005bb5]"
+            >
+              {savingPortal ? "Saving Credentials..." : "Save Rep Login"}
             </button>
           </div>
         </form>

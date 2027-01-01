@@ -38,7 +38,15 @@ export async function GET(req: NextRequest) {
         },
         include: {
           category: { select: { id: true, name: true, slug: true } },
-          inventory: true,
+          inventory: {
+            include: {
+              batches: {
+                where: { quantityRemaining: { gt: 0 } },
+                orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }],
+                take: 5,
+              },
+            },
+          },
         },
         orderBy: [{ createdAt: "desc" }],
       })
@@ -79,6 +87,12 @@ export async function POST(req: NextRequest) {
           imageUrl: normalizeImageUrl(d.imageUrl),
           sellingPrice: d.sellingPrice,
           mrp: d.mrp ?? null,
+          hsnCode: d.hsnCode ?? null,
+          gstRate: d.gstRate ?? 0,
+          barcode: d.barcode ?? null,
+          wholesaleSlabs: d.wholesaleSlabs ?? [],
+          schemeBuyQty: d.schemeBuyQty ?? null,
+          schemeFreeQty: d.schemeFreeQty ?? null,
           unit: d.unit,
           minOrderQty: d.minOrderQty,
           isNewArrival: d.isNewArrival,
@@ -96,7 +110,15 @@ export async function POST(req: NextRequest) {
         },
         include: {
           category: { select: { id: true, name: true, slug: true } },
-          inventory: true,
+          inventory: {
+            include: {
+              batches: {
+                where: { quantityRemaining: { gt: 0 } },
+                orderBy: [{ expiryDate: { sort: "asc", nulls: "last" } }],
+                take: 5,
+              },
+            },
+          },
         },
       });
 

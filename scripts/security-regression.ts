@@ -6,6 +6,7 @@ import {
   signGoogleOnboardingToken,
   signGoogleTxToken,
   signMfaChallengeToken,
+  getHomeRouteForRole,
   signSessionToken,
   verifyGoogleOnboardingToken,
   verifyGoogleTxToken,
@@ -23,6 +24,24 @@ import {
 } from "../src/lib/location-utils";
 import { sanitizeSafeRedirect } from "../src/lib/services/google-oauth.service";
 import { normalizePhoneNumber } from "../src/lib/services/messaging.service";
+import {
+  computeSmartRestockPredictions,
+  parseParchiTextToCartMatches,
+} from "../src/lib/services/ai-assist.service";
+import {
+  decryptDeliveryOtp,
+  generateEncryptedDeliveryOtp,
+  verifyDeliveryOtp,
+} from "../src/lib/services/delivery-otp.service";
+import {
+  computeGstForLine,
+  computeOrderTaxSummary,
+  sanitizeCsvCell,
+} from "../src/lib/services/gst.service";
+import {
+  calculateEffectivePricing,
+  parseWholesaleSlabs,
+} from "../src/lib/services/pricing.service";
 import {
   consumeBackupCode,
   createTotpEnrollment,
@@ -241,7 +260,148 @@ async function runSecurityRegressionSuite() {
   assert.equal(servMiss.serviceable, false);
   assert.ok(buildGoogleMapsPlaceUrl({ latitude: 22.7091, longitude: 75.8673 }).includes("22.709100"));
 
-  console.log("All VyaparSetu security, MFA & location regression checks passed.");
+  // 9. VyaparSetu Pro Suite: Slabs/Schemes, GST Split, CSV Formula Sanitization, Delivery OTP, AI Parchi & Restock, SALES_REP
+  const sortedSlabs = parseWholesaleSlabs([
+    { minQty: 10, unitPrice: 90 },
+    { minQty: 5, unitPrice: 95 },
+  ]);
+  assert.deepEqual(sortedSlabs, [
+    { minQty: 5, unitPrice: 95 },
+    { minQty: 10, unitPrice: 90 },
+  ]);
+
+  const promoPricing = calculateEffectivePricing({
+    basePrice: 100,
+    mrp: 150,
+    quantity: 10,
+    wholesaleSlabs: sortedSlabs,
+    schemeBuyQty: 10,
+    schemeFreeQty: 2,
+  });
+  assert.equal(promoPricing.unitPrice, 90);
+  assert.equal(promoPricing.appliedSlabMinQty, 10);
+  assert.equal(promoPricing.freeQty, 2);
+  assert.equal(promoPricing.effectiveUnitPriceAfterFree, 75);
+  assert.equal(promoPricing.retailerMarginPercent, 50);
+
+  const gstLine = computeGstForLine({
+    unitPrice: 100,
+    quantity: 5,
+    gstRate: 18,
+    hsnCode: "2106",
+  });
+  assert.equal(gstLine.taxableAmount, 500);
+  assert.equal(gstLine.gstAmount, 90);
+  assert.equal(gstLine.lineTotal, 590);
+
+  const intraSummary = computeOrderTaxSummary({
+    wholesalerState: "Maharashtra",
+    shopkeeperState: "maharashtra",
+    lines: [gstLine],
+  });
+  assert.equal(intraSummary.isIntraState, true);
+  assert.equal(intraSummary.cgstTotal, 45);
+  assert.equal(intraSummary.sgstTotal, 45);
+  assert.equal(intraSummary.igstTotal, 0);
+  assert.equal(intraSummary.grandTotal, 590);
+
+  const interSummary = computeOrderTaxSummary({
+    wholesalerState: "Maharashtra",
+    shopkeeperState: "Madhya Pradesh",
+    lines: [gstLine],
+  });
+  assert.equal(interSummary.isIntraState, false);
+  assert.equal(interSummary.cgstTotal, 0);
+  assert.equal(interSummary.sgstTotal, 0);
+  assert.equal(interSummary.igstTotal, 90);
+
+  assert.equal(sanitizeCsvCell("=CMD('calc')"), `"'=CMD('calc')"`);
+
+  const delivOtp = generateEncryptedDeliveryOtp("ord_verify_1");
+  assert.match(delivOtp.otp, /^\d{4}$/);
+  assert.equal(decryptDeliveryOtp(delivOtp.otpEnc), delivOtp.otp);
+  assert.equal(verifyDeliveryOtp("ord_verify_1", delivOtp.otpHash, delivOtp.otp), true);
+  assert.equal(verifyDeliveryOtp("ord_other", delivOtp.otpHash, delivOtp.otp), false);
+  const wrongDelivOtp = delivOtp.otp === "0000" ? "0001" : "0000";
+  assert.equal(verifyDeliveryOtp("ord_verify_1", delivOtp.otpHash, wrongDelivOtp), false);
+  assert.equal(verifyDeliveryOtp("ord_verify_1", delivOtp.otpHash, "abcd"), false);
+
+  const parchiMatches = parseParchiTextToCartMatches(
+    "10 box fortune mustard oil\n5 colgate strong teeth",
+    [
+      {
+        id: "p_oil",
+        name: "Fortune Kachi Ghani Mustard Oil 1L",
+        brand: "Fortune",
+        sku: "OIL-01",
+        unit: "box",
+        sellingPrice: 1800,
+        minOrderQty: 2,
+        wholesalerId: "w1",
+        wholesalerName: "Test Wholesale",
+      },
+      {
+        id: "p_paste",
+        name: "Colgate Strong Teeth 200g",
+        brand: "Colgate",
+        sku: "COL-200",
+        unit: "box",
+        sellingPrice: 1100,
+        minOrderQty: 1,
+        wholesalerId: "w1",
+        wholesalerName: "Test Wholesale",
+      },
+    ]
+  );
+  assert.equal(parchiMatches.length, 2);
+  assert.equal(parchiMatches[0].matchedProduct?.id, "p_oil");
+  assert.equal(parchiMatches[0].requestedQty, 10);
+  assert.equal(parchiMatches[1].matchedProduct?.id, "p_paste");
+  assert.equal(parchiMatches[1].requestedQty, 5);
+
+  const fixedNow = new Date("2027-01-15T00:00:00Z");
+  const restockPreds = computeSmartRestockPredictions(
+    [
+      {
+        productId: "p_oil",
+        productName: "Fortune Mustard Oil",
+        quantity: 6,
+        createdAt: new Date("2026-12-20T00:00:00Z"),
+      },
+      {
+        productId: "p_oil",
+        productName: "Fortune Mustard Oil",
+        quantity: 8,
+        createdAt: new Date("2026-12-30T00:00:00Z"),
+      },
+      {
+        productId: "p_paste",
+        productName: "Colgate 200g",
+        quantity: 4,
+        createdAt: new Date("2027-01-14T00:00:00Z"),
+      },
+    ],
+    fixedNow
+  );
+  assert.equal(restockPreds[0].productId, "p_oil");
+  assert.equal(restockPreds[0].avgOrderQty, 7);
+  assert.equal(restockPreds[0].avgCycleDays, 10);
+
+  const repSession = await signSessionToken({
+    sid: "sess_rep_1",
+    sub: "user_rep_1",
+    role: "SALES_REP",
+    email: "rep@example.com",
+    fullName: "Field Rep One",
+    businessId: "biz_w1",
+    businessName: "Wholesale Hub",
+    businessType: "WHOLESALER",
+  });
+  const verifiedRep = await verifySessionToken(repSession);
+  assert.equal(verifiedRep?.role, "SALES_REP");
+  assert.equal(getHomeRouteForRole("SALES_REP"), "/sales-rep");
+
+  console.log("All VyaparSetu security, MFA, Pro Suite & location regression checks passed.");
 }
 
 runSecurityRegressionSuite().catch((err) => {

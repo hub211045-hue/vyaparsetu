@@ -8,26 +8,43 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const business = auth.ctx.business!;
-  const accounts = await withRls(
+  const [accounts, settlements] = await withRls(
     {
       profileId: auth.ctx.profile.id,
       businessId: business.id,
       role: "SHOPKEEPER",
     },
     (tx) =>
-      tx.khataAccount.findMany({
-        where: { shopkeeperId: business.id },
-        include: {
-          wholesaler: {
-            select: { id: true, businessName: true, city: true, phone: true },
+      Promise.all([
+        tx.khataAccount.findMany({
+          where: { shopkeeperId: business.id },
+          include: {
+            wholesaler: {
+              select: {
+                id: true,
+                businessName: true,
+                city: true,
+                phone: true,
+                upiId: true,
+                upiDisplayName: true,
+              },
+            },
+            transactions: {
+              orderBy: { createdAt: "desc" },
+              take: 25,
+            },
           },
-          transactions: {
-            orderBy: { createdAt: "desc" },
-            take: 25,
+          orderBy: { outstandingBalance: "desc" },
+        }),
+        tx.khataSettlement.findMany({
+          where: { shopkeeperId: business.id },
+          include: {
+            wholesaler: { select: { id: true, businessName: true } },
           },
-        },
-        orderBy: { outstandingBalance: "desc" },
-      })
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        }),
+      ])
   );
 
   const summary = accounts.reduce(
@@ -40,5 +57,5 @@ export async function GET() {
     { totalBilled: 0, totalPaid: 0, outstanding: 0 }
   );
 
-  return NextResponse.json(serializeDecimals({ accounts, summary }));
+  return NextResponse.json(serializeDecimals({ accounts, settlements, summary }));
 }

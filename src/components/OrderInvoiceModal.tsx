@@ -23,7 +23,12 @@ export interface InvoiceOrderItem {
   productName: string;
   unit: string;
   quantity: number;
+  freeQty?: number;
   unitPrice: number;
+  hsnCode?: string | null;
+  gstRate?: number;
+  taxableAmount?: number;
+  gstAmount?: number;
   lineTotal: number;
   product?: { brand?: string | null; sku?: string | null } | null;
 }
@@ -35,14 +40,32 @@ export interface InvoiceOrderData {
   status: string;
   subtotal: number;
   discountTotal: number;
+  taxableSubtotal?: number;
+  cgstTotal?: number;
+  sgstTotal?: number;
+  igstTotal?: number;
+  taxTotal?: number;
   totalAmount: number;
   paymentMethod: string;
   paymentStatus: string;
+  dueDate?: string | null;
   deliveryAddress?: string | null;
   notes?: string | null;
   trackingNumber?: string | null;
   transporterName?: string | null;
   vehicleNumber?: string | null;
+  deliveryOtp?: string | null;
+  deliveryOtpRequired?: boolean;
+  deliveryOtpVerifiedAt?: string | null;
+  deliveryProofUrl?: string | null;
+  salesRep?: { fullName?: string | null; employeeCode?: string | null } | null;
+  returnRequests?: Array<{
+    id: string;
+    returnNumber: string;
+    creditNoteNumber?: string | null;
+    status: string;
+    creditAmount: number;
+  }>;
   createdAt: string;
   wholesaler?: InvoiceBusinessInfo | null;
   shopkeeper?: InvoiceBusinessInfo | null;
@@ -102,10 +125,10 @@ export function OrderInvoiceModal({
                 </div>
                 <div>
                   <p className="text-lg font-bold tracking-tight text-slate-900">
-                    VyaparSetu B2B Invoice
+                    VyaparSetu B2B Tax Invoice
                   </p>
                   <p className="text-xs text-slate-500">
-                    Wholesale–Retail Digital Supply Platform
+                    GST-Ready Wholesale–Retail Digital Supply Invoice
                   </p>
                 </div>
               </div>
@@ -115,6 +138,11 @@ export function OrderInvoiceModal({
                 {order.orderNumber}
               </p>
               <p className="text-slate-600">Date: {formatDate(order.createdAt)}</p>
+              {order.dueDate && (
+                <p className="text-amber-700 font-semibold">
+                  Due: {formatDate(order.dueDate)}
+                </p>
+              )}
               <div className="flex items-center justify-end gap-2 pt-1">
                 <StatusBadge status={order.status} />
                 <StatusBadge status={order.paymentStatus} />
@@ -172,36 +200,53 @@ export function OrderInvoiceModal({
               <thead className="bg-slate-100 text-slate-700 uppercase tracking-wider">
                 <tr>
                   <th className="px-3 py-2.5">#</th>
-                  <th className="px-3 py-2.5">Item & Brand</th>
-                  <th className="px-3 py-2.5 text-right">Qty</th>
-                  <th className="px-3 py-2.5 text-right">Rate (INR)</th>
-                  <th className="px-3 py-2.5 text-right">Amount (INR)</th>
+                  <th className="px-3 py-2.5">Item, Brand &amp; HSN</th>
+                  <th className="px-3 py-2.5 text-right">Qty (+Free)</th>
+                  <th className="px-3 py-2.5 text-right">Rate</th>
+                  <th className="px-3 py-2.5 text-right">Taxable</th>
+                  <th className="px-3 py-2.5 text-right">GST</th>
+                  <th className="px-3 py-2.5 text-right">Total (INR)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {order.items.map((it, idx) => (
-                  <tr key={it.id} className="hover:bg-slate-50/60">
-                    <td className="px-3 py-2.5 text-slate-500">{idx + 1}</td>
-                    <td className="px-3 py-2.5">
-                      <p className="font-semibold text-slate-900">{it.productName}</p>
-                      {(it.product?.brand || it.product?.sku) && (
+                {order.items.map((it, idx) => {
+                  const taxable = Number(it.taxableAmount ?? it.unitPrice * it.quantity);
+                  const gstAmt = Number(it.gstAmount ?? 0);
+                  const gstRate = Number(it.gstRate ?? 0);
+                  return (
+                    <tr key={it.id} className="hover:bg-slate-50/60">
+                      <td className="px-3 py-2.5 text-slate-500">{idx + 1}</td>
+                      <td className="px-3 py-2.5">
+                        <p className="font-semibold text-slate-900">{it.productName}</p>
                         <p className="text-[11px] text-slate-500">
-                          {it.product?.brand}
+                          {it.product?.brand || "Wholesale Item"}
                           {it.product?.sku ? ` · SKU: ${it.product.sku}` : ""}
+                          {it.hsnCode ? ` · HSN: ${it.hsnCode}` : ""}
                         </p>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-medium">
-                      {it.quantity} {it.unit}
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      {formatINR(it.unitPrice)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold">
-                      {formatINR(it.lineTotal)}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-medium">
+                        {it.quantity} {it.unit}
+                        {it.freeQty && it.freeQty > 0 ? (
+                          <span className="block text-[10px] font-bold text-emerald-700">
+                            +{it.freeQty} Free
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {formatINR(it.unitPrice)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {formatINR(taxable)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-slate-600">
+                        {gstRate > 0 ? `${gstRate}% (${formatINR(gstAmt)})` : "0%"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold">
+                        {formatINR(it.lineTotal)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -216,7 +261,22 @@ export function OrderInvoiceModal({
               <p>
                 <span className="font-semibold text-slate-800">Order Channel:</span>{" "}
                 {order.source.replace(/_/g, " ")}
+                {order.salesRep?.fullName ? ` (Rep: ${order.salesRep.fullName})` : ""}
               </p>
+              {order.deliveryOtpVerifiedAt && (
+                <p className="font-semibold text-emerald-700">
+                  ✓ Delivery OTP Verified on {formatDate(order.deliveryOtpVerifiedAt)}
+                </p>
+              )}
+              {order.returnRequests && order.returnRequests.length > 0 && (
+                <div className="pt-1 space-y-0.5">
+                  {order.returnRequests.map((ret) => (
+                    <p key={ret.id} className="text-[11px] font-semibold text-amber-800">
+                      Credit Note / RMA {ret.creditNoteNumber || ret.returnNumber}: {ret.status} ({formatINR(ret.creditAmount)})
+                    </p>
+                  ))}
+                </div>
+              )}
               {order.trackingNumber && (
                 <p className="flex items-center gap-1.5 text-slate-700">
                   <Truck className="h-3.5 w-3.5 text-[#0071e3]" />
@@ -232,11 +292,29 @@ export function OrderInvoiceModal({
               )}
             </div>
 
-            <div className="w-full sm:w-auto sm:min-w-[210px] space-y-1.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+            <div className="w-full sm:w-auto sm:min-w-[240px] space-y-1.5 rounded-xl bg-slate-50 border border-slate-200 p-3.5">
               <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
-                <span>{formatINR(order.subtotal)}</span>
+                <span>Taxable Subtotal</span>
+                <span>{formatINR(order.taxableSubtotal || order.subtotal)}</span>
               </div>
+              {Number(order.cgstTotal ?? 0) > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>CGST</span>
+                  <span>+ {formatINR(order.cgstTotal)}</span>
+                </div>
+              )}
+              {Number(order.sgstTotal ?? 0) > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>SGST</span>
+                  <span>+ {formatINR(order.sgstTotal)}</span>
+                </div>
+              )}
+              {Number(order.igstTotal ?? 0) > 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>IGST</span>
+                  <span>+ {formatINR(order.igstTotal)}</span>
+                </div>
+              )}
               {Number(order.discountTotal) > 0 && (
                 <div className="flex justify-between text-teal-700">
                   <span>Discount</span>

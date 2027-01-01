@@ -9,7 +9,7 @@ export async function GET() {
   const auth = await requireApiSession();
   if (!auth.ok) return auth.response;
 
-  const { profile, business } = auth.ctx;
+  const { profile, business, salesRep } = auth.ctx;
   return apiOk({
     profile: {
       id: profile.id,
@@ -29,6 +29,7 @@ export async function GET() {
       createdAt: profile.createdAt,
     },
     business,
+    salesRep,
   });
 }
 
@@ -44,7 +45,7 @@ export async function PATCH(req: NextRequest) {
     const phoneChanged = Boolean(d.phone && d.phone !== auth.ctx.profile.phone);
 
     let nextCoords: { latitude: number | null; longitude: number | null } | null = null;
-    if (auth.ctx.business) {
+    if (auth.ctx.business && auth.ctx.profile.role !== "SALES_REP") {
       const hasExplicitCoords =
         d.latitude !== undefined || d.longitude !== undefined;
       if (hasExplicitCoords) {
@@ -84,7 +85,7 @@ export async function PATCH(req: NextRequest) {
       });
 
       let business = auth.ctx.business;
-      if (business) {
+      if (business && auth.ctx.profile.role !== "SALES_REP") {
         const isWholesaler = business.type === "WHOLESALER";
         business = await tx.business.update({
           where: { id: business.id },
@@ -108,6 +109,24 @@ export async function PATCH(req: NextRequest) {
             ...(d.minimumOrderValue !== undefined
               ? { minimumOrderValue: d.minimumOrderValue }
               : {}),
+            ...(isWholesaler && d.upiId !== undefined ? { upiId: d.upiId ?? null } : {}),
+            ...(isWholesaler && d.upiDisplayName !== undefined
+              ? { upiDisplayName: d.upiDisplayName ?? null }
+              : {}),
+          },
+        });
+      }
+
+      if (
+        auth.ctx.profile.role === "SALES_REP" &&
+        auth.ctx.salesRep &&
+        (d.fullName || d.phone)
+      ) {
+        await tx.salesRepresentative.update({
+          where: { id: auth.ctx.salesRep.id },
+          data: {
+            ...(d.fullName ? { fullName: d.fullName } : {}),
+            ...(d.phone ? { phone: d.phone } : {}),
           },
         });
       }

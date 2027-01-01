@@ -10,7 +10,8 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { IndianRupee, Package, Wallet } from "lucide-react";
+import { Package, Wallet, Download, AlertTriangle, Users } from "lucide-react";
+import Link from "next/link";
 import { formatINR } from "@/lib/utils";
 import { Card, LoadingState, StatCard } from "@/components/ui";
 
@@ -22,6 +23,15 @@ interface ReportPayload {
   inventoryValue: number;
   outstandingCredit: number;
   totalProducts: number;
+  dormantShopkeepers?: Array<{
+    shopkeeperId: string;
+    businessName: string;
+    city: string;
+    phone: string;
+    daysIdle: number | null;
+  }>;
+  expiringBatchesCount?: number;
+  expiringBatchRiskValue?: number;
 }
 
 export default function WholesalerReportsPage() {
@@ -47,14 +57,23 @@ export default function WholesalerReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Sales &amp; Inventory Analytics</h1>
-        <p className="text-sm text-slate-600">
-          Real-time revenue charts, top kirana accounts, SKU velocity, and warehouse valuation.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Sales &amp; Inventory Analytics</h1>
+          <p className="text-sm text-slate-600">
+            Real-time revenue charts, top kirana accounts, SKU velocity, GSTR-1 accounting exports, and churn alerts.
+          </p>
+        </div>
+        <a
+          href="/api/wholesaler/reports/gstr1"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#0071e3] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#005bb5] transition-colors"
+        >
+          <Download className="h-4 w-4" />
+          Export GSTR-1 / Tally CSV
+        </a>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Stock Valuation"
           value={formatINR(data.inventoryValue)}
@@ -69,11 +88,17 @@ export default function WholesalerReportsPage() {
           icon={<Wallet className="h-5 w-5" />}
         />
         <StatCard
-          label="Active Order Channels"
-          value={data.sourceBreakdown.length}
-          hint="Catalogue · Offers · Restock · Sales Rep"
+          label="Near-Expiry Batch Risk"
+          value={formatINR(data.expiringBatchRiskValue ?? 0)}
+          hint={`${data.expiringBatchesCount ?? 0} batches <= 30d`}
           tone="amber"
-          icon={<IndianRupee className="h-5 w-5" />}
+          icon={<AlertTriangle className="h-5 w-5" />}
+        />
+        <StatCard
+          label="Dormant Shops (21d+)"
+          value={data.dormantShopkeepers?.length ?? 0}
+          hint="Follow-up opportunity"
+          icon={<Users className="h-5 w-5" />}
         />
       </div>
 
@@ -131,6 +156,47 @@ export default function WholesalerReportsPage() {
           </div>
         </Card>
       </div>
+
+      <Card className="p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Dormant / Churn-Risk Shopkeepers (21+ Days Without Order)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Connected kiranas that have gone quiet — launch a targeted offer or assign a rep beat visit.
+            </p>
+          </div>
+          <Link
+            href="/wholesaler/offers"
+            className="text-xs font-semibold text-[#0071e3] hover:underline"
+          >
+            Launch Targeted Offer &rarr;
+          </Link>
+        </div>
+        {!data.dormantShopkeepers || data.dormantShopkeepers.length === 0 ? (
+          <p className="text-xs text-emerald-700 font-semibold">
+            All connected shopkeepers placed orders within the last 21 days.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {data.dormantShopkeepers.map((s) => (
+              <div
+                key={s.shopkeeperId}
+                className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900 truncate">{s.businessName}</p>
+                  <p className="text-slate-600">{s.city} · {s.phone}</p>
+                </div>
+                <span className="rounded-full bg-white border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                  {s.daysIdle === null ? "No orders yet" : `${s.daysIdle}d idle`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

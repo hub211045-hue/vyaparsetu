@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
-import { ORDER_SELECT_FULL, transitionOrderStatus } from "@/lib/business-ops";
+import {
+  ORDER_SELECT_FULL,
+  sanitizeOrderForRole,
+  transitionOrderStatus,
+} from "@/lib/business-ops";
 import { prisma } from "@/lib/db";
 import { serializeDecimals } from "@/lib/utils";
 import { parseBody, wholesalerOrderPatchSchema } from "@/lib/validators";
@@ -22,7 +26,9 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  return NextResponse.json(serializeDecimals({ order }));
+  return NextResponse.json(
+    serializeDecimals({ order: sanitizeOrderForRole(order, "WHOLESALER") })
+  );
 }
 
 export async function PATCH(
@@ -61,11 +67,15 @@ export async function PATCH(
       driverPhone: d.driverPhone,
       estimatedDeliveryDate: d.estimatedDeliveryDate,
       deliveryNote: d.deliveryNote,
+      deliveryOtp: d.deliveryOtp,
+      deliveryProofUrl: d.deliveryProofUrl,
       location: d.location,
       actorProfileId: auth.ctx.profile.id,
     });
 
-    return NextResponse.json(serializeDecimals({ order }));
+    return NextResponse.json(
+      serializeDecimals({ order: sanitizeOrderForRole(order, "WHOLESALER") })
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Failed to update order";
     return NextResponse.json({ error: msg }, { status: 400 });

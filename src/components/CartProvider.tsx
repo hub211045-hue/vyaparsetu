@@ -1,6 +1,11 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
+import {
+  calculateEffectivePricing,
+  type WholesaleSlab,
+} from "@/lib/services/pricing.service";
+import { computeGstForLine } from "@/lib/services/gst.service";
 
 export interface CartItem {
   productId: string;
@@ -9,10 +14,28 @@ export interface CartItem {
   unit: string;
   imageUrl?: string | null;
   sellingPrice: number;
+  mrp?: number | null;
+  hsnCode?: string | null;
+  gstRate?: number;
+  barcode?: string | null;
+  wholesaleSlabs?: WholesaleSlab[];
+  schemeBuyQty?: number | null;
+  schemeFreeQty?: number | null;
   minOrderQty: number;
   quantity: number;
   wholesalerId: string;
   wholesalerName: string;
+  wholesalerState?: string | null;
+}
+
+export interface PricedCartItem extends CartItem {
+  effectiveUnitPrice: number;
+  freeQty: number;
+  taxableAmount: number;
+  gstAmount: number;
+  lineTotal: number;
+  appliedSlabMinQty: number | null;
+  savingsTotal: number;
 }
 
 const STORAGE_KEY = "vyaparsetu_b2b_cart_v1";
@@ -71,8 +94,12 @@ interface CartContextValue {
   groupedByWholesaler: Array<{
     wholesalerId: string;
     wholesalerName: string;
+    wholesalerState?: string | null;
+    taxableSubtotal: number;
+    gstTotal: number;
     subtotal: number;
-    items: CartItem[];
+    savingsTotal: number;
+    items: PricedCartItem[];
   }>;
   addItem: (item: Omit<CartItem, "quantity">, qty?: number) => void;
   updateQuantity: (productId: string, quantity: number) => void;
@@ -133,30 +160,72 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<CartContextValue>(() => {
     const map = new Map<
       string,
-      { wholesalerId: string; wholesalerName: string; subtotal: number; items: CartItem[] }
+      {
+        wholesalerId: string;
+        wholesalerName: string;
+        wholesalerState?: string | null;
+        taxableSubtotal: number;
+        gstTotal: number;
+        subtotal: number;
+        savingsTotal: number;
+        items: PricedCartItem[];
+      }
     >();
     let totalItems = 0;
     let totalValue = 0;
 
     for (const item of items) {
       totalItems += item.quantity;
-      const lineTotal = item.sellingPrice * item.quantity;
-      totalValue += lineTotal;
+      const pricing = calculateEffectivePricing({
+        basePrice: item.sellingPrice,
+        mrp: item.mrp ?? null,
+        quantity: item.quantity,
+        wholesaleSlabs: item.wholesaleSlabs,
+        schemeBuyQty: item.schemeBuyQty,
+        schemeFreeQty: item.schemeFreeQty,
+      });
+      const gstCalc = computeGstForLine({
+        unitPrice: pricing.unitPrice,
+        quantity: item.quantity,
+        gstRate: item.gstRate ?? 0,
+        hsnCode: item.hsnCode,
+      });
+      const savingsTotal = Math.round(pricing.savingsPerUnit * item.quantity * 100) / 100;
+      totalValue += gstCalc.lineTotal;
+
+      const pricedItem: PricedCartItem = {
+        ...item,
+        effectiveUnitPrice: pricing.unitPrice,
+        freeQty: pricing.freeQty,
+        taxableAmount: gstCalc.taxableAmount,
+        gstAmount: gstCalc.gstAmount,
+        lineTotal: gstCalc.lineTotal,
+        appliedSlabMinQty: pricing.appliedSlabMinQty,
+        savingsTotal,
+      };
+
       const group = map.get(item.wholesalerId) ?? {
         wholesalerId: item.wholesalerId,
         wholesalerName: item.wholesalerName,
+        wholesalerState: item.wholesalerState ?? null,
+        taxableSubtotal: 0,
+        gstTotal: 0,
         subtotal: 0,
+        savingsTotal: 0,
         items: [],
       };
-      group.subtotal += lineTotal;
-      group.items.push(item);
+      group.taxableSubtotal = Math.round((group.taxableSubtotal + gstCalc.taxableAmount) * 100) / 100;
+      group.gstTotal = Math.round((group.gstTotal + gstCalc.gstAmount) * 100) / 100;
+      group.subtotal = Math.round((group.subtotal + gstCalc.lineTotal) * 100) / 100;
+      group.savingsTotal = Math.round((group.savingsTotal + savingsTotal) * 100) / 100;
+      group.items.push(pricedItem);
       map.set(item.wholesalerId, group);
     }
 
     return {
       items,
       totalItems,
-      totalValue,
+      totalValue: Math.round(totalValue * 100) / 100,
       groupedByWholesaler: Array.from(map.values()),
       addItem,
       updateQuantity,

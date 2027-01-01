@@ -10,19 +10,25 @@ import {
   Package,
   RefreshCw,
   Sparkles,
+  Upload,
+  Download,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 import { useToast } from "@/components/ToastProvider";
 import { ProductVisual } from "@/components/ProductVisual";
 import { PerspectiveCard } from "@/components/motion/PerspectiveCard";
 import { ProductQuickDrawer } from "@/components/ProductQuickDrawer";
-import { Card, EmptyState, LoadingState } from "@/components/ui";
+import { Card, EmptyState, LoadingState, Modal } from "@/components/ui";
 
 interface WholesalerProduct {
   id: string;
   name: string;
   brand: string;
   sku?: string | null;
+  hsnCode?: string | null;
+  gstRate?: number;
+  schemeBuyQty?: number | null;
+  schemeFreeQty?: number | null;
   imageUrl?: string | null;
   sellingPrice: number;
   mrp?: number | null;
@@ -46,6 +52,9 @@ export default function WholesalerProductsPage() {
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [reloadTick, setReloadTick] = useState(0);
   const [activeProduct, setActiveProduct] = useState<WholesalerProduct | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [csvText, setCsvText] = useState("");
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +106,68 @@ export default function WholesalerProductsPage() {
     }
   }
 
+  function downloadCsvTemplate() {
+    const sample = [
+      "sku,name,brand,categoryName,hsnCode,gstRate,barcode,unit,sellingPrice,mrp,minOrderQty,quantityAvailable,lowStockThreshold,schemeBuyQty,schemeFreeQty",
+      "KB-OIL-15L,Fortune Kachchi Ghani Mustard Oil 15L Tin,Fortune,Edible Oils,1514,5,8901491101837,tin,2180,2450,2,120,15,10,1",
+      "KB-DAL-30K,Toor Dal Sortex Bold 30kg Sack,AgriPure,Pulses & Dal,0713,0,,sack,4250,4800,1,80,10,,",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "vyaparsetu-catalogue-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleBulkCsvImport(e: React.FormEvent) {
+    e.preventDefault();
+    const lines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) {
+      pushToast("Paste header row + at least 1 product CSV row", "error");
+      return;
+    }
+
+    const parseCsvLine = (line: string) =>
+      line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+
+    const headers = parseCsvLine(lines[0]);
+    const rows = lines.slice(1).map((line) => {
+      const cols = parseCsvLine(line);
+      const obj: Record<string, string | number | undefined> = {};
+      headers.forEach((h, i) => {
+        if (cols[i] !== undefined && cols[i] !== "") obj[h] = cols[i];
+      });
+      return obj;
+    });
+
+    setImporting(true);
+    try {
+      const res = await fetch("/api/wholesaler/products/bulk-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Import failed");
+      pushToast(
+        `Bulk CSV complete: ${json.createdCount} created, ${json.updatedCount} updated!`,
+        "success"
+      );
+      setBulkOpen(false);
+      setCsvText("");
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "CSV import failed", "error");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const filtered = products.filter((p) => {
     if (!query.trim()) return true;
     const q = query.toLowerCase();
@@ -118,13 +189,23 @@ export default function WholesalerProductsPage() {
             Manage private wholesale prices, MOQ rules, photos, and live warehouse stock ({products.length} SKUs).
           </p>
         </div>
-        <Link
-          href="/wholesaler/products/new"
-          className="inline-flex items-center gap-2 rounded-xl bg-[#0071e3] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#005bb5] transition-colors"
-        >
-          <Plus className="h-4 w-4" />
-          Add New Product
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setBulkOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+          >
+            <Upload className="h-4 w-4 text-[#0071e3]" />
+            Bulk CSV Import
+          </button>
+          <Link
+            href="/wholesaler/products/new"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0071e3] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#005bb5] transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            Add New Product
+          </Link>
+        </div>
       </div>
 
       <div className="relative max-w-md">
@@ -205,7 +286,13 @@ export default function WholesalerProductsPage() {
                       )}
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      MOQ: {p.minOrderQty} {p.unit} · {p.isActive ? "Active" : "Paused"}
+                      MOQ: {p.minOrderQty} {p.unit}
+                      {p.hsnCode ? ` · HSN ${p.hsnCode}` : ""}
+                      {Number(p.gstRate ?? 0) > 0 ? ` · ${p.gstRate}% GST` : ""}
+                      {p.schemeBuyQty && p.schemeFreeQty
+                        ? ` · Buy ${p.schemeBuyQty} Get ${p.schemeFreeQty}`
+                        : ""}{" "}
+                      · {p.isActive ? "Active" : "Paused"}
                     </p>
                   </div>
                 </button>
@@ -317,6 +404,61 @@ export default function WholesalerProductsPage() {
           )
         }
       />
+
+      <Modal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        title="Bulk CSV Catalogue &amp; Stock Import"
+        subtitle="Upsert up to 500 SKUs (matches existing SKU code to update rate &amp; warehouse stock)"
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleBulkCsvImport} className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <span>Upload a `.csv` file or paste CSV rows below.</span>
+            <button
+              type="button"
+              onClick={downloadCsvTemplate}
+              className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-300 px-3 py-1.5 font-semibold text-[#0071e3] hover:bg-slate-100"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Sample CSV
+            </button>
+          </div>
+          <input
+            type="file"
+            accept=".csv,.txt"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) setCsvText(await file.text());
+            }}
+            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#0071e3]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#0071e3]"
+          />
+          <textarea
+            rows={7}
+            required
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder="sku,name,brand,categoryName,hsnCode,gstRate,barcode,unit,sellingPrice,mrp,minOrderQty,quantityAvailable,lowStockThreshold,schemeBuyQty,schemeFreeQty"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-[11px]"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={importing}
+              className="rounded-xl bg-[#0071e3] px-4 py-2 font-semibold text-white hover:bg-[#005bb5]"
+            >
+              {importing ? "Importing SKUs..." : "Run Bulk Import"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

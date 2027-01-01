@@ -8,7 +8,11 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const wholesalerId = auth.ctx.business!.id;
-  const [orders, products, khata] = await Promise.all([
+  const now = new Date();
+  const cutoff21d = new Date(now.getTime() - 21 * 24 * 60 * 60 * 1000);
+  const cutoff30d = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  const [orders, products, khata, connections, batches] = await Promise.all([
     prisma.order.findMany({
       where: { wholesalerId },
       include: {
@@ -24,6 +28,20 @@ export async function GET() {
     prisma.khataAccount.findMany({
       where: { wholesalerId },
       include: { shopkeeper: { select: { businessName: true } } },
+    }),
+    prisma.shopkeeperWholesalerConnection.findMany({
+      where: { wholesalerId, status: "ACCEPTED" },
+      include: {
+        shopkeeper: { select: { id: true, businessName: true, city: true, phone: true } },
+      },
+    }),
+    prisma.inventoryBatch.findMany({
+      where: {
+        wholesalerId,
+        quantityRemaining: { gt: 0 },
+        expiryDate: { lte: cutoff30d },
+      },
+      include: { product: { select: { name: true, sellingPrice: true } } },
     }),
   ]);
 
@@ -83,6 +101,37 @@ export async function GET() {
     0
   );
 
+  const lastOrderByShop = new Map<string, Date>();
+  for (const o of orders) {
+    if (o.status === "REJECTED" || o.status === "CANCELLED") continue;
+    const prev = lastOrderByShop.get(o.shopkeeperId);
+    if (!prev || o.createdAt > prev) lastOrderByShop.set(o.shopkeeperId, o.createdAt);
+  }
+
+  const dormantShopkeepers = connections
+    .filter((c) => {
+      const last = lastOrderByShop.get(c.shopkeeperId);
+      return !last || last < cutoff21d;
+    })
+    .map((c) => {
+      const last = lastOrderByShop.get(c.shopkeeperId);
+      const daysIdle = last
+        ? Math.floor((now.getTime() - last.getTime()) / (24 * 60 * 60 * 1000))
+        : null;
+      return {
+        shopkeeperId: c.shopkeeper.id,
+        businessName: c.shopkeeper.businessName,
+        city: c.shopkeeper.city,
+        phone: c.shopkeeper.phone,
+        daysIdle,
+      };
+    });
+
+  const expiringBatchRiskValue = batches.reduce(
+    (sum, b) => sum + b.quantityRemaining * Number(b.product.sellingPrice),
+    0
+  );
+
   return NextResponse.json(
     serializeDecimals({
       salesTrend: Array.from(dailyMap.values()),
@@ -100,6 +149,9 @@ export async function GET() {
       inventoryValue,
       outstandingCredit,
       totalProducts: products.length,
+      dormantShopkeepers,
+      expiringBatchesCount: batches.length,
+      expiringBatchRiskValue,
     })
   );
 }

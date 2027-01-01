@@ -127,6 +127,13 @@ export const profileUpdateSchema = z.object({
     emptyToUndefined,
     z.coerce.number().min(0).max(MAX_MONEY).optional()
   ),
+  upiId: optStr(120),
+  upiDisplayName: optStr(120),
+});
+
+export const wholesaleSlabSchema = z.object({
+  minQty: z.coerce.number().int().min(1).max(MAX_QTY),
+  unitPrice: z.coerce.number().positive().max(MAX_MONEY),
 });
 
 export const productSchema = z.object({
@@ -139,6 +146,21 @@ export const productSchema = z.object({
   imageUrl: optSafeUrl(600),
   sellingPrice: z.coerce.number().positive("Wholesale price must be positive").max(MAX_MONEY),
   mrp: z.preprocess(emptyToUndefined, z.coerce.number().positive().max(MAX_MONEY).optional()),
+  hsnCode: optStr(20),
+  gstRate: z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? 0 : Number(v)),
+    z.coerce.number().min(0).max(28)
+  ),
+  barcode: optStr(64),
+  wholesaleSlabs: z.array(wholesaleSlabSchema).max(10).optional(),
+  schemeBuyQty: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(MAX_QTY).nullable().optional()
+  ),
+  schemeFreeQty: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(MAX_QTY).nullable().optional()
+  ),
   unit: z.string().trim().min(1).max(40).default("piece"),
   minOrderQty: z.coerce.number().int().min(1).max(MAX_QTY).default(1),
   quantityAvailable: z.coerce.number().int().min(0).max(MAX_QTY).default(0),
@@ -195,6 +217,8 @@ export const wholesalerOrderPatchSchema = z.object({
   estimatedDeliveryDate: optStr(40),
   deliveryNote: optStr(500),
   location: optStr(120),
+  deliveryOtp: optStr(10),
+  deliveryProofUrl: optSafeUrl(600),
 });
 
 export const shopkeeperOrderPatchSchema = z.object({
@@ -312,6 +336,94 @@ export const reviewSchema = z.object({
   businessId: z.string().trim().min(1),
   rating: z.coerce.number().int().min(1).max(5),
   comment: optStr(600),
+});
+
+export const inventoryBatchSchema = z.object({
+  productId: z.string().trim().min(1, "Product is required"),
+  batchNumber: z.string().trim().min(2, "Batch number is required").max(80),
+  mfgDate: optStr(40),
+  expiryDate: optStr(40),
+  quantityTotal: z.coerce.number().int().min(1, "Quantity must be >= 1").max(MAX_QTY),
+  notes: optStr(300),
+});
+
+export const khataTermsSchema = z.object({
+  shopkeeperId: z.string().trim().min(1),
+  creditLimit: z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
+    z.number().min(0).max(MAX_MONEY).nullable()
+  ),
+  paymentTermsDays: z.coerce.number().int().min(0).max(365).default(15),
+});
+
+export const khataSettlementCreateSchema = z.object({
+  wholesalerId: z.string().trim().min(1),
+  amount: z.coerce.number().positive("Amount must be positive").max(MAX_MONEY),
+  paymentMode: z.enum(["UPI", "BANK_TRANSFER", "CASH"]).default("UPI"),
+  utrReference: z.string().trim().min(4, "Enter UTR / payment reference").max(80),
+  notes: optStr(400),
+  proofUrl: optSafeUrl(600),
+});
+
+export const khataSettlementReviewSchema = z.object({
+  action: z.enum(["VERIFY", "REJECT"]),
+  rejectionReason: optStr(400),
+});
+
+export const returnRequestItemSchema = z.object({
+  productId: optStr(80),
+  productName: z.string().trim().min(1).max(200),
+  unit: z.string().trim().min(1).max(40),
+  quantity: z.coerce.number().int().min(1).max(MAX_QTY),
+  unitPrice: z.coerce.number().nonnegative().max(MAX_MONEY),
+  gstRate: z.coerce.number().min(0).max(28).default(0),
+});
+
+export const returnRequestCreateSchema = z.object({
+  orderId: z.string().trim().min(1),
+  reason: z.enum(["DAMAGED", "EXPIRED", "WRONG_ITEM", "SHORT_DELIVERY"]),
+  notes: optStr(800),
+  evidenceUrl: optSafeUrl(600),
+  items: z.array(returnRequestItemSchema).min(1, "Select at least 1 item to return").max(50),
+});
+
+export const returnRequestResolveSchema = z.object({
+  action: z.enum(["APPROVE_CREDIT", "REJECT"]),
+  wholesalerNote: optStr(600),
+});
+
+export const orderTemplateSchema = z.object({
+  wholesalerId: z.string().trim().min(1),
+  name: z.string().trim().min(2, "Template name is required").max(120),
+  items: z.array(orderItemInputSchema).min(1).max(60),
+});
+
+export const salesRepPortalEnableSchema = z.object({
+  email: z.string().trim().email("Valid email required for rep login").toLowerCase(),
+  password: z.string().min(6, "Password must be at least 6 characters").max(100),
+});
+
+export const salesRepVisitSubmitSchema = z.object({
+  shopkeeperId: z.string().trim().min(1),
+  purpose: z.string().trim().min(2).max(200),
+  status: z.enum(["SCHEDULED", "COMPLETED", "MISSED", "FOLLOW_UP_NEEDED"]).default("COMPLETED"),
+  notes: optStr(800),
+  followUpDate: optStr(40),
+  visitLatitude: optCoordinate(-90, 90),
+  visitLongitude: optCoordinate(-180, 180),
+  paymentMethod: z.enum(["CREDIT", "CASH", "UPI", "BANK_TRANSFER"]).optional().default("CREDIT"),
+  collectOrderItems: z.array(orderItemInputSchema).optional(),
+  collectionAmount: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().positive().max(MAX_MONEY).optional()
+  ),
+  collectionMode: z.enum(["CASH", "UPI", "BANK_TRANSFER"]).optional(),
+  collectionRef: optStr(80),
+});
+
+export const parchiParseSchema = z.object({
+  text: z.string().trim().min(2, "Enter or paste order text").max(6000),
+  wholesalerId: optStr(80),
 });
 
 export function parseBody<T>(

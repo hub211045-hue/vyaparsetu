@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth";
-import { createOrderWorkflowInTx } from "@/lib/business-ops";
+import { createOrderWorkflowInTx, sanitizeOrderForRole } from "@/lib/business-ops";
 import { prisma } from "@/lib/db";
 import { createNotification } from "@/lib/notifications";
 import { serializeDecimals } from "@/lib/utils";
@@ -142,7 +142,13 @@ export async function POST(
         tx
       );
 
-      return { status: 201 as const, payload: { recipient: updatedRecipient, order } };
+      return {
+        status: 201 as const,
+        payload: {
+          recipient: updatedRecipient,
+          order: sanitizeOrderForRole(order, "SHOPKEEPER"),
+        },
+      };
     });
 
     if ("error" in result) {

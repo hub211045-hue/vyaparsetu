@@ -50,6 +50,9 @@ export default function WholesalerOrdersPage() {
   const [driverPhone, setDriverPhone] = useState("");
   const [estimatedDeliveryDate, setEstimatedDeliveryDate] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
+  const [deliverModalOrder, setDeliverModalOrder] = useState<WholesalerOrder | null>(null);
+  const [deliveryOtpInput, setDeliveryOtpInput] = useState("");
+  const [deliverNoteInput, setDeliverNoteInput] = useState("Delivered and verified at shopkeeper counter.");
   const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
@@ -84,6 +87,8 @@ export default function WholesalerOrdersPage() {
       if (!res.ok) throw new Error(json.error || "Update failed");
       pushToast(successMsg, "success");
       setDispatchOrder(null);
+      setDeliverModalOrder(null);
+      setDeliveryOtpInput("");
       setReloadTick((t) => t + 1);
     } catch (err) {
       pushToast(err instanceof Error ? err.message : "Action failed", "error");
@@ -288,16 +293,24 @@ export default function WholesalerOrdersPage() {
                   <button
                     type="button"
                     disabled={updating}
-                    onClick={() =>
-                      patchStatus(
-                        ord.id,
-                        { status: "DELIVERED", deliveryNote: "Delivered and acknowledged by shopkeeper." },
-                        "Order marked Delivered!"
-                      )
-                    }
+                    onClick={() => {
+                      if (ord.deliveryOtpRequired) {
+                        setDeliverModalOrder(ord);
+                        setDeliveryOtpInput("");
+                      } else {
+                        patchStatus(
+                          ord.id,
+                          {
+                            status: "DELIVERED",
+                            deliveryNote: "Delivered and acknowledged by shopkeeper.",
+                          },
+                          "Order marked Delivered!"
+                        );
+                      }
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#005bb5]"
                   >
-                    Mark Delivered
+                    {ord.deliveryOtpRequired ? "Verify Delivery OTP & Deliver" : "Mark Delivered"}
                   </button>
                 )}
               </div>
@@ -400,6 +413,73 @@ export default function WholesalerOrdersPage() {
         open={Boolean(trackingOrder)}
         onClose={() => setTrackingOrder(null)}
       />
+
+      {/* Delivery OTP Verification Modal */}
+      <Modal
+        open={Boolean(deliverModalOrder)}
+        onClose={() => setDeliverModalOrder(null)}
+        title={`Confirm Delivery OTP · ${deliverModalOrder?.orderNumber ?? ""}`}
+        subtitle="Ask the shopkeeper for their 4-digit delivery confirmation code shown on their Orders screen"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!deliverModalOrder) return;
+            patchStatus(
+              deliverModalOrder.id,
+              {
+                status: "DELIVERED",
+                deliveryOtp: deliveryOtpInput.trim(),
+                deliveryNote: deliverNoteInput,
+              },
+              "Delivery OTP verified & order marked Delivered!"
+            );
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              4-Digit Shopkeeper Delivery OTP *
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              required
+              value={deliveryOtpInput}
+              onChange={(e) => setDeliveryOtpInput(e.target.value.replace(/\D/g, ""))}
+              placeholder="e.g. 4829"
+              className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-center font-mono text-xl font-bold tracking-[0.35em] focus:border-[#0071e3] focus:outline-hidden"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Handover Note
+            </label>
+            <input
+              value={deliverNoteInput}
+              onChange={(e) => setDeliverNoteInput(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeliverModalOrder(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={updating}
+              className="rounded-xl bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#005bb5]"
+            >
+              {updating ? "Verifying..." : "Verify OTP & Complete Delivery"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

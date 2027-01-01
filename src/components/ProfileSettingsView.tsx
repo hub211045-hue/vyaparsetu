@@ -50,6 +50,8 @@ interface ProfileResponse {
     serviceablePincodes?: string[];
     verificationStatus: string;
     minimumOrderValue: number;
+    upiId?: string | null;
+    upiDisplayName?: string | null;
   } | null;
 }
 
@@ -88,6 +90,8 @@ export function ProfileSettingsView() {
     serviceablePincodes: [],
   });
   const [minimumOrderValue, setMinimumOrderValue] = useState("0");
+  const [upiId, setUpiId] = useState("");
+  const [upiDisplayName, setUpiDisplayName] = useState("");
 
   function patchLocation(patch: Partial<LocationFormValues>) {
     setLocation((prev) => ({ ...prev, ...patch }));
@@ -127,6 +131,8 @@ export function ProfileSettingsView() {
           serviceablePincodes: me.business.serviceablePincodes ?? [],
         });
         setMinimumOrderValue(String(me.business.minimumOrderValue ?? 0));
+        setUpiId(me.business.upiId || "");
+        setUpiDisplayName(me.business.upiDisplayName || "");
       }
     } finally {
       setLoading(false);
@@ -141,12 +147,17 @@ export function ProfileSettingsView() {
     e.preventDefault();
     setSaving(true);
     try {
+      const canEditBusiness =
+        Boolean(data?.business) &&
+        data?.profile.role !== "ADMIN" &&
+        data?.profile.role !== "SALES_REP";
+
       await apiRequest("/api/auth/me", {
         method: "PATCH",
         body: {
           fullName,
           phone,
-          ...(data?.business
+          ...(canEditBusiness
             ? {
                 businessName,
                 gstNumber,
@@ -159,10 +170,12 @@ export function ProfileSettingsView() {
                 pincode: location.pincode,
                 latitude: location.latitude,
                 longitude: location.longitude,
-                ...(data.profile.role === "WHOLESALER"
+                ...(data?.profile.role === "WHOLESALER"
                   ? {
                       deliveryRadiusKm: location.deliveryRadiusKm ?? null,
                       serviceablePincodes: location.serviceablePincodes ?? [],
+                      upiId: upiId.trim() || undefined,
+                      upiDisplayName: upiDisplayName.trim() || undefined,
                     }
                   : {}),
                 minimumOrderValue: Number(minimumOrderValue) || 0,
@@ -201,12 +214,14 @@ export function ProfileSettingsView() {
   if (loading || !data) return <LoadingState label="Loading settings..." />;
 
   const isAdmin = data.profile.role === "ADMIN";
+  const isSalesRep = data.profile.role === "SALES_REP";
+  const canEditBusiness = Boolean(data.business) && !isAdmin && !isSalesRep;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">
-          Account &amp; Business Settings
+          {isSalesRep ? "Field Representative Settings" : "Account & Business Settings"}
         </h1>
         <p className="text-sm text-slate-600">
           Update trade credentials, contact details, active login sessions, or contact platform support.
@@ -246,7 +261,18 @@ export function ProfileSettingsView() {
               />
             </FormField>
 
-            {data.business && (
+            {isSalesRep && data.business && (
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+                <p className="font-semibold text-slate-900">
+                  Assigned Wholesaler: {data.business.businessName}
+                </p>
+                <p className="mt-0.5 text-slate-500">
+                  {data.business.city}, {data.business.state} • Firm profile &amp; UPI settings are managed by your Wholesaler admin.
+                </p>
+              </div>
+            )}
+
+            {canEditBusiness && (
               <>
                 <FormField label="Business / Firm Name">
                   <input
@@ -271,15 +297,33 @@ export function ProfileSettingsView() {
                   />
                 </FormField>
                 {data.profile.role === "WHOLESALER" && (
-                  <FormField label="Minimum Order Value (INR)">
-                    <input
-                      type="number"
-                      min="0"
-                      value={minimumOrderValue}
-                      onChange={(e) => setMinimumOrderValue(e.target.value)}
-                      className={INPUT_CLASS}
-                    />
-                  </FormField>
+                  <>
+                    <FormField label="Minimum Order Value (INR)">
+                      <input
+                        type="number"
+                        min="0"
+                        value={minimumOrderValue}
+                        onChange={(e) => setMinimumOrderValue(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </FormField>
+                    <FormField label="Business UPI ID (For Khata QR Settlements)">
+                      <input
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="e.g. wholesale@okicici"
+                        className={`${INPUT_CLASS} font-mono`}
+                      />
+                    </FormField>
+                    <FormField label="UPI Payee Display Name">
+                      <input
+                        value={upiDisplayName}
+                        onChange={(e) => setUpiDisplayName(e.target.value)}
+                        placeholder="e.g. Shree Laxmi Trading Co"
+                        className={INPUT_CLASS}
+                      />
+                    </FormField>
+                  </>
                 )}
                 <div className="sm:col-span-2">
                   <PincodeLocationPicker
@@ -318,7 +362,7 @@ export function ProfileSettingsView() {
 
       <ActiveSessionsCard />
 
-      {!isAdmin && (
+      {!isAdmin && !isSalesRep && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card className="p-5 sm:p-6">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">

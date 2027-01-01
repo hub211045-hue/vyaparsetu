@@ -16,7 +16,9 @@ export async function GET() {
       : {
           OR: [
             { reporterProfileId: auth.ctx.profile.id },
-            ...(auth.ctx.business ? [{ reportedBusinessId: auth.ctx.business.id }] : []),
+            ...(auth.ctx.business && auth.ctx.profile.role !== "SALES_REP"
+              ? [{ reportedBusinessId: auth.ctx.business.id }]
+              : []),
           ],
         },
     include: {

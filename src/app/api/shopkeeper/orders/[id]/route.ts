@@ -3,6 +3,7 @@ import { requireApiSession } from "@/lib/auth";
 import {
   createOrderWorkflow,
   ORDER_SELECT_FULL,
+  sanitizeOrderForRole,
   transitionOrderStatus,
 } from "@/lib/business-ops";
 import { prisma } from "@/lib/db";
@@ -26,7 +27,9 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  return NextResponse.json(serializeDecimals({ order }));
+  return NextResponse.json(
+    serializeDecimals({ order: sanitizeOrderForRole(order, "SHOPKEEPER") })
+  );
 }
 
 export async function PATCH(
@@ -70,7 +73,9 @@ export async function PATCH(
         actorProfileId: auth.ctx.profile.id,
       });
 
-      return NextResponse.json(serializeDecimals({ order }));
+      return NextResponse.json(
+        serializeDecimals({ order: sanitizeOrderForRole(order, "SHOPKEEPER") })
+      );
     }
 
     // REORDER
@@ -96,7 +101,10 @@ export async function PATCH(
       })),
     });
 
-    return NextResponse.json(serializeDecimals({ order }), { status: 201 });
+    return NextResponse.json(
+      serializeDecimals({ order: sanitizeOrderForRole(order, "SHOPKEEPER") }),
+      { status: 201 }
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Action failed";
     return NextResponse.json({ error: msg }, { status: 400 });

@@ -6,8 +6,10 @@ import { LoadingState } from "@/components/ui";
 const WHOLESALER_NAV: NavItem[] = [
   { label: "Overview", href: "/wholesaler", icon: "dashboard" },
   { label: "Products & Stock", href: "/wholesaler/products", icon: "package" },
+  { label: "Batches & Expiry", href: "/wholesaler/batches", icon: "batches" },
   { label: "Shopkeepers", href: "/wholesaler/shopkeepers", icon: "store" },
   { label: "Orders & Dispatch", href: "/wholesaler/orders", icon: "orders" },
+  { label: "Returns & Credits", href: "/wholesaler/returns", icon: "returns" },
   { label: "New Arrivals", href: "/wholesaler/new-arrivals", icon: "sparkles" },
   { label: "Offers & Schemes", href: "/wholesaler/offers", icon: "megaphone" },
   { label: "Restock Quotes", href: "/wholesaler/restock-requests", icon: "restock" },
